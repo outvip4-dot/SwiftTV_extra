@@ -1,0 +1,6 @@
+{
+  "name": "SwiftTV_extra",
+  "description": "SwiftTV_extra — 基于 morangse/SwiftTV 的增强版 Android TV 直播播放器，支持订阅源屏蔽分组、实时画面比例切换与 GitHub Actions 云端自动编译 APK。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --tv-canvas: #07090d;
+    --tv-ink: #f6f8fc;
+    --tv-ink-porcelain: #0a0d13;
+    --tv-porcelain: #f3f6fb;
+    --tv-sage: #3ec482;
+    --tv-danger: #f27474;
+    font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--tv-canvas);
+    color: var(--tv-ink);
+    overflow: hidden;
+  }
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar for Obsidian Crystal drawers */
+.crystal-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.crystal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.crystal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(244, 248, 255, 0.16);
+  border-radius: 999px;
+}
+.crystal-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 248, 255, 0.28);
+}
