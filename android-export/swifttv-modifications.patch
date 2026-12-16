@@ -343,7 +343,7 @@ index 151d7a0..3ffeefa 100644
                  pill.background = TvStyle.badge(context, onPorcelain = focused)
 diff --git a/app/src/main/java/app/swifttv/player/CrashDiag.kt b/app/src/main/java/app/swifttv/player/CrashDiag.kt
 new file mode 100644
-index 0000000..d491374
+index 0000000..97899b6
 --- /dev/null
 +++ b/app/src/main/java/app/swifttv/player/CrashDiag.kt
 @@ -0,0 +1,134 @@
@@ -365,7 +365,7 @@ index 0000000..d491374
 +    private const val KEY_TRACE = "crash_trace"
 +    private const val KEY_STAGE = "crash_stage"
 +    private const val KEY_ACTIVE_STAGE = "active_stage"
-+    private const val KEY_SAFE_MODE = "safe_mode"
++    private const val KEY_SAFE_MODE = "safe_mode_v2"
 +
 +    @Volatile private var installed = false
 +    @Volatile private var lastStage = ""
@@ -814,10 +814,10 @@ index 41776e6..8bcc0a6 100644
  
      companion object {
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..f07565e 100644
+index 651acfc..c7af7ca 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-@@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException
+@@ -21,19 +21,24 @@ import androidx.media3.common.PlaybackException
  import androidx.media3.common.Player
  import androidx.media3.common.Timeline
  import androidx.media3.common.Tracks
@@ -825,7 +825,16 @@ index 651acfc..f07565e 100644
  import androidx.media3.common.util.UnstableApi
  import androidx.media3.datasource.HttpDataSource
  import androidx.media3.datasource.rtmp.RtmpDataSource
-@@ -34,6 +35,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+ import androidx.media3.exoplayer.DefaultLoadControl
+ import androidx.media3.exoplayer.DefaultRenderersFactory
+ import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.Renderer
+ import androidx.media3.exoplayer.analytics.AnalyticsListener
++import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+ import androidx.media3.exoplayer.rtsp.RtspMediaSource
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
++import androidx.media3.exoplayer.video.VideoRendererEventListener
  import androidx.media3.extractor.DefaultExtractorsFactory
  import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
  import androidx.media3.extractor.ts.TsExtractor
@@ -833,9 +842,34 @@ index 651acfc..f07565e 100644
  import androidx.media3.ui.PlayerView
  import okhttp3.Call
  import java.net.Inet6Address
-@@ -193,7 +195,10 @@ class PlaybackController(
+@@ -191,9 +196,34 @@ class PlaybackController(
+         .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 4)
+     val player: ExoPlayer = ExoPlayer.Builder(
          context,
-         DefaultRenderersFactory(context)
+-        DefaultRenderersFactory(context)
++        object : DefaultRenderersFactory(context) {
++            override fun buildVideoRenderers(
++                context: Context,
++                extensionRendererMode: Int,
++                mediaCodecSelector: MediaCodecSelector,
++                enableDecoderFallback: Boolean,
++                eventHandler: Handler,
++                eventListener: VideoRendererEventListener,
++                allowedVideoJoiningTimeMs: Long,
++                out: ArrayList<Renderer>
++            ) {
++                super.buildVideoRenderers(
++                    context,
++                    EXTENSION_RENDERER_MODE_OFF,
++                    mediaCodecSelector,
++                    enableDecoderFallback,
++                    eventHandler,
++                    eventListener,
++                    allowedVideoJoiningTimeMs,
++                    out
++                )
++            }
++        }
              .setEnableDecoderFallback(true)
 -            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 +            .setExtensionRendererMode(
@@ -845,7 +879,7 @@ index 651acfc..f07565e 100644
      )
          .setTrackSelector(selector)
          .setLoadControl(
-@@ -206,6 +211,7 @@ class PlaybackController(
+@@ -206,6 +236,7 @@ class PlaybackController(
              }
          )
          .build().apply {
@@ -853,7 +887,7 @@ index 651acfc..f07565e 100644
              setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
              setHandleAudioBecomingNoisy(true)
          }
-@@ -255,6 +261,7 @@ class PlaybackController(
+@@ -255,6 +286,7 @@ class PlaybackController(
      val probing: Boolean get() = probeIndex >= 0
      var onInternetRestored: (() -> Unit)? = null
  
@@ -861,7 +895,7 @@ index 651acfc..f07565e 100644
      private var networkCallback: ConnectivityManager.NetworkCallback? = null
      private var legacyConnectivityReceiver: BroadcastReceiver? = null
  
-@@ -302,6 +309,68 @@ class PlaybackController(
+@@ -302,6 +334,68 @@ class PlaybackController(
              (addr.address[0].toInt() and 0xfe) != 0xfc
  
      fun effectiveRoutingMode(): RoutingMode = RoutingMode.read(context)
@@ -930,7 +964,7 @@ index 651acfc..f07565e 100644
  
      fun tune(
          channel: Channel,
-@@ -510,6 +579,7 @@ class PlaybackController(
+@@ -510,6 +604,7 @@ class PlaybackController(
                  DefaultMediaSourceFactory(factory, extractorsFactory).createMediaSource(item)
              }
          }
@@ -938,7 +972,7 @@ index 651acfc..f07565e 100644
          player.setMediaSource(mediaSource)
          player.prepare()
          player.playWhenReady = true
-@@ -576,6 +646,7 @@ class PlaybackController(
+@@ -576,6 +671,7 @@ class PlaybackController(
      }
  
      private fun fail(message: String) {
@@ -946,7 +980,7 @@ index 651acfc..f07565e 100644
          val failedEntry = entry ?: return
          Log.w("SwiftTVMetric", "source_failed source=" + sourceId(failedEntry.url) + " error=" + DiagnosticRedaction.message(message))
          finishSource(failed = true)
-@@ -737,6 +808,7 @@ class PlaybackController(
+@@ -737,6 +833,7 @@ class PlaybackController(
      }
  
      fun stop() {
@@ -954,7 +988,7 @@ index 651acfc..f07565e 100644
          cancelPending()
          startupSourceCheck = null
          if (probing) stopProbe(false)
-@@ -748,6 +820,7 @@ class PlaybackController(
+@@ -748,6 +845,7 @@ class PlaybackController(
          callback.onStreamSpecChanged(streamSpec)
      }
      fun close() {
@@ -962,7 +996,7 @@ index 651acfc..f07565e 100644
          if (closed) return
          closed = true
          cancelPending()
-@@ -764,8 +837,8 @@ class PlaybackController(
+@@ -764,8 +862,8 @@ class PlaybackController(
              legacyConnectivityReceiver?.let { context.unregisterReceiver(it) }
              legacyConnectivityReceiver = null
          }
@@ -973,7 +1007,7 @@ index 651acfc..f07565e 100644
      }
      private fun classify(error: PlaybackException): String = PlaybackErrors.describe(error)
      private fun supportsHardware(format: Format): Boolean =
-@@ -773,7 +846,16 @@ class PlaybackController(
+@@ -773,7 +871,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -990,7 +1024,7 @@ index 651acfc..f07565e 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-@@ -858,6 +940,7 @@ class PlaybackController(
+@@ -858,6 +965,7 @@ class PlaybackController(
                  val window = Timeline.Window()
                  if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId != switchId) return
