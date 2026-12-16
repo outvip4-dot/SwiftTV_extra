@@ -442,7 +442,7 @@ index ecfa375..4e7b64a 100644
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..f0aa98e 100644
+index 651acfc..e255be2 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
 @@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException
@@ -461,7 +461,15 @@ index 651acfc..f0aa98e 100644
  import androidx.media3.ui.PlayerView
  import okhttp3.Call
  import java.net.Inet6Address
-@@ -255,6 +257,7 @@ class PlaybackController(
+@@ -206,6 +208,7 @@ class PlaybackController(
+             }
+         )
+         .build().apply {
++            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+             setHandleAudioBecomingNoisy(true)
+         }
+@@ -255,6 +258,7 @@ class PlaybackController(
      val probing: Boolean get() = probeIndex >= 0
      var onInternetRestored: (() -> Unit)? = null
  
@@ -469,42 +477,66 @@ index 651acfc..f0aa98e 100644
      private var networkCallback: ConnectivityManager.NetworkCallback? = null
      private var legacyConnectivityReceiver: BroadcastReceiver? = null
  
-@@ -302,6 +305,34 @@ class PlaybackController(
+@@ -302,6 +306,58 @@ class PlaybackController(
              (addr.address[0].toInt() and 0xfe) != 0xfc
  
      fun effectiveRoutingMode(): RoutingMode = RoutingMode.read(context)
++    private fun findContentFrame(): AspectRatioFrameLayout? {
++        view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)?.let { return it }
++        for (i in 0 until view.childCount) {
++            val child = view.getChildAt(i)
++            if (child is AspectRatioFrameLayout) return child
++        }
++        return null
++    }
++
 +    fun applyAspectRatio(mode: AspectRatioMode = aspectRatioMode) {
 +        aspectRatioMode = mode
-+        val contentFrame = view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
++        val contentFrame = findContentFrame()
 +        val size = player.videoSize
 +        val naturalRatio = if (size.width > 0 && size.height > 0) {
 +            ((size.width * size.pixelWidthHeightRatio) / size.height.toFloat()).coerceIn(0.5f, 4.0f)
 +        } else 16f / 9f
++        val targetResizeMode: Int
++        val targetRatio: Float
 +        when (mode) {
 +            AspectRatioMode.FIT -> {
-+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-+                contentFrame?.setAspectRatio(naturalRatio)
++                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
++                targetRatio = naturalRatio
 +            }
 +            AspectRatioMode.FILL -> {
-+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-+                contentFrame?.setAspectRatio(naturalRatio)
++                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
++                targetRatio = naturalRatio
 +            }
 +            AspectRatioMode.STRETCH -> {
-+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
++                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
 +                val parentW = view.width.toFloat().coerceAtLeast(1f)
 +                val parentH = view.height.toFloat().coerceAtLeast(1f)
-+                contentFrame?.setAspectRatio(parentW / parentH)
++                targetRatio = parentW / parentH
 +            }
 +            AspectRatioMode.RATIO_16_9, AspectRatioMode.RATIO_4_3, AspectRatioMode.RATIO_21_9 -> {
-+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-+                contentFrame?.setAspectRatio(mode.fixedRatio ?: naturalRatio)
++                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
++                targetRatio = mode.fixedRatio ?: naturalRatio
 +            }
 +        }
++        view.resizeMode = targetResizeMode
++        contentFrame?.let { frame ->
++            frame.setResizeMode(targetResizeMode)
++            frame.setAspectRatio(targetRatio)
++            frame.requestLayout()
++            frame.invalidate()
++        }
++        view.videoSurfaceView?.let { surface ->
++            surface.requestLayout()
++            surface.invalidate()
++        }
++        view.requestLayout()
++        view.invalidate()
 +    }
  
      fun tune(
          channel: Channel,
-@@ -773,7 +804,11 @@ class PlaybackController(
+@@ -773,7 +829,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -512,6 +544,11 @@ index 651acfc..f0aa98e 100644
          player.addListener(object : Player.Listener {
 +            override fun onVideoSizeChanged(videoSize: VideoSize) {
 +                applyAspectRatio(aspectRatioMode)
++                view.post { if (!closed) applyAspectRatio(aspectRatioMode) }
++            }
++            override fun onRenderedFirstFrame() {
++                applyAspectRatio(aspectRatioMode)
++                view.post { if (!closed) applyAspectRatio(aspectRatioMode) }
 +            }
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }

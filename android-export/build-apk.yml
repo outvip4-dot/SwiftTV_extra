@@ -7,6 +7,9 @@ on:
       - main
       - master
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Build Standard and Lite APKs
@@ -81,16 +84,34 @@ jobs:
           path: swifttv-android/app/build/outputs/apk/lite/debug/*.apk
           retention-days: 30
 
+      - name: Publish Direct APK Download to GitHub Releases
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: SwiftTV Extra 最新 APK 安装包
+          body: |
+            ### 📺 SwiftTV Extra - Android TV 安装包
+            - **SwiftTV-Standard-Debug.apk**: 适用于 Android 6.0+（支持画面比例切换与订阅屏蔽）
+            - **SwiftTV-Lite-Debug.apk**: 适用于 Android 4.4~5.1 老旧电视盒子
+          draft: false
+          prerelease: false
+          files: |
+            build-apks/SwiftTV-Standard-Debug.apk
+            build-apks/SwiftTV-Lite-Debug.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Generate Workflow Summary
         if: always()
         run: |
           echo "## 📺 SwiftTV Extra - Android TV APK 构建完成" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 📦 构建产物说明：" >> $GITHUB_STEP_SUMMARY
-          echo "- **SwiftTV-Standard-v0.3.0-debug.apk**：" >> $GITHUB_STEP_SUMMARY
+          echo "- **SwiftTV-Standard-Debug.apk**：" >> $GITHUB_STEP_SUMMARY
           echo "  - 适用于 **Android 6.0 及以上** 的智能电视、电视盒子与投影仪" >> $GITHUB_STEP_SUMMARY
           echo "  - 包含原生 ExoPlayer 播放内核、硬解加速、订阅屏蔽分组与画面比例（16:9 / 4:3 / 21:9 / 铺满 / 拉伸 / 适应）切换" >> $GITHUB_STEP_SUMMARY
-          echo "- **SwiftTV-Lite-v0.3.0-debug.apk**：" >> $GITHUB_STEP_SUMMARY
+          echo "- **SwiftTV-Lite-Debug.apk**：" >> $GITHUB_STEP_SUMMARY
           echo "  - 适用于 **老旧电视盒子（Android 4.4 ~ 5.1）**，轻量兼容版" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "👉 **请在页面上方的 Artifacts 区域点击下载对应的 APK 安装包！**" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **请在页面上方的 Artifacts 或 Releases 区域点击下载对应的 APK 安装包！**" >> $GITHUB_STEP_SUMMARY
