@@ -1,3 +1,26 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index d8f2865..b29ad26 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -77,12 +77,12 @@ dependencies {
+     "standardImplementation"("androidx.core:core-ktx:1.16.0")
+     "standardImplementation"("androidx.activity:activity-ktx:1.11.0")
+     "standardImplementation"("androidx.recyclerview:recyclerview:1.3.0")
+-    "standardImplementation"("androidx.media3:media3-exoplayer:1.11.1")
+-    "standardImplementation"("androidx.media3:media3-exoplayer-hls:1.11.1")
+-    "standardImplementation"("androidx.media3:media3-exoplayer-rtsp:1.11.1")
+-    "standardImplementation"("androidx.media3:media3-datasource-okhttp:1.11.1")
+-    "standardImplementation"("androidx.media3:media3-datasource-rtmp:1.11.1")
+-    "standardImplementation"("androidx.media3:media3-ui:1.11.1")
++    "standardImplementation"("androidx.media3:media3-exoplayer:1.9.0")
++    "standardImplementation"("androidx.media3:media3-exoplayer-hls:1.9.0")
++    "standardImplementation"("androidx.media3:media3-exoplayer-rtsp:1.9.0")
++    "standardImplementation"("androidx.media3:media3-datasource-okhttp:1.9.0")
++    "standardImplementation"("androidx.media3:media3-datasource-rtmp:1.9.0")
++    "standardImplementation"("androidx.media3:media3-ui:1.9.0")
+     "standardImplementation"("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1") {
+         exclude(group = "androidx.media3")
+     }
 diff --git a/app/src/main/assets/import.html b/app/src/main/assets/import.html
 index e16b328..4080778 100644
 --- a/app/src/main/assets/import.html
@@ -442,7 +465,7 @@ index ecfa375..4e7b64a 100644
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..e255be2 100644
+index 651acfc..a025764 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
 @@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException
@@ -461,7 +484,19 @@ index 651acfc..e255be2 100644
  import androidx.media3.ui.PlayerView
  import okhttp3.Call
  import java.net.Inet6Address
-@@ -206,6 +208,7 @@ class PlaybackController(
+@@ -193,7 +195,10 @@ class PlaybackController(
+         context,
+         DefaultRenderersFactory(context)
+             .setEnableDecoderFallback(true)
+-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
++            .setExtensionRendererMode(
++                if (isFfmpegAudioAvailable()) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
++                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
++            )
+     )
+         .setTrackSelector(selector)
+         .setLoadControl(
+@@ -206,6 +211,7 @@ class PlaybackController(
              }
          )
          .build().apply {
@@ -469,7 +504,7 @@ index 651acfc..e255be2 100644
              setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
              setHandleAudioBecomingNoisy(true)
          }
-@@ -255,6 +258,7 @@ class PlaybackController(
+@@ -255,6 +261,7 @@ class PlaybackController(
      val probing: Boolean get() = probeIndex >= 0
      var onInternetRestored: (() -> Unit)? = null
  
@@ -477,12 +512,13 @@ index 651acfc..e255be2 100644
      private var networkCallback: ConnectivityManager.NetworkCallback? = null
      private var legacyConnectivityReceiver: BroadcastReceiver? = null
  
-@@ -302,6 +306,58 @@ class PlaybackController(
+@@ -302,6 +309,68 @@ class PlaybackController(
              (addr.address[0].toInt() and 0xfe) != 0xfc
  
      fun effectiveRoutingMode(): RoutingMode = RoutingMode.read(context)
 +    private fun findContentFrame(): AspectRatioFrameLayout? {
-+        view.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)?.let { return it }
++        val byId = view.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame) as? AspectRatioFrameLayout
++        if (byId != null) return byId
 +        for (i in 0 until view.childCount) {
 +            val child = view.getChildAt(i)
 +            if (child is AspectRatioFrameLayout) return child
@@ -492,51 +528,60 @@ index 651acfc..e255be2 100644
 +
 +    fun applyAspectRatio(mode: AspectRatioMode = aspectRatioMode) {
 +        aspectRatioMode = mode
-+        val contentFrame = findContentFrame()
-+        val size = player.videoSize
-+        val naturalRatio = if (size.width > 0 && size.height > 0) {
-+            ((size.width * size.pixelWidthHeightRatio) / size.height.toFloat()).coerceIn(0.5f, 4.0f)
-+        } else 16f / 9f
-+        val targetResizeMode: Int
-+        val targetRatio: Float
-+        when (mode) {
-+            AspectRatioMode.FIT -> {
-+                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-+                targetRatio = naturalRatio
-+            }
-+            AspectRatioMode.FILL -> {
-+                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-+                targetRatio = naturalRatio
-+            }
-+            AspectRatioMode.STRETCH -> {
-+                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-+                val parentW = view.width.toFloat().coerceAtLeast(1f)
-+                val parentH = view.height.toFloat().coerceAtLeast(1f)
-+                targetRatio = parentW / parentH
-+            }
-+            AspectRatioMode.RATIO_16_9, AspectRatioMode.RATIO_4_3, AspectRatioMode.RATIO_21_9 -> {
-+                targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-+                targetRatio = mode.fixedRatio ?: naturalRatio
-+            }
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            view.post { if (!closed) applyAspectRatio(mode) }
++            return
 +        }
-+        view.resizeMode = targetResizeMode
-+        contentFrame?.let { frame ->
-+            frame.setResizeMode(targetResizeMode)
-+            frame.setAspectRatio(targetRatio)
-+            frame.requestLayout()
-+            frame.invalidate()
++        runCatching {
++            val contentFrame = findContentFrame()
++            val size = player.videoSize
++            val rawRatio = if (size.width > 0 && size.height > 0 && size.pixelWidthHeightRatio > 0f && size.pixelWidthHeightRatio.isFinite()) {
++                (size.width * size.pixelWidthHeightRatio) / size.height.toFloat()
++            } else {
++                16f / 9f
++            }
++            val naturalRatio = if (rawRatio.isFinite() && rawRatio > 0f) rawRatio.coerceIn(0.5f, 4.0f) else 16f / 9f
++            val targetResizeMode: Int
++            val targetRatio: Float
++            when (mode) {
++                AspectRatioMode.FIT -> {
++                    targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
++                    targetRatio = naturalRatio
++                }
++                AspectRatioMode.FILL -> {
++                    targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
++                    targetRatio = naturalRatio
++                }
++                AspectRatioMode.STRETCH -> {
++                    targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
++                    val parentW = view.width.toFloat().coerceAtLeast(1f)
++                    val parentH = view.height.toFloat().coerceAtLeast(1f)
++                    targetRatio = (parentW / parentH).coerceIn(0.5f, 4.0f)
++                }
++                AspectRatioMode.RATIO_16_9, AspectRatioMode.RATIO_4_3, AspectRatioMode.RATIO_21_9 -> {
++                    targetResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
++                    targetRatio = mode.fixedRatio ?: naturalRatio
++                }
++            }
++            view.resizeMode = targetResizeMode
++            contentFrame?.let { frame ->
++                frame.setResizeMode(targetResizeMode)
++                frame.setAspectRatio(targetRatio)
++                frame.requestLayout()
++                frame.invalidate()
++            }
++            view.videoSurfaceView?.let { surface ->
++                surface.requestLayout()
++                surface.invalidate()
++            }
++            view.requestLayout()
++            view.invalidate()
 +        }
-+        view.videoSurfaceView?.let { surface ->
-+            surface.requestLayout()
-+            surface.invalidate()
-+        }
-+        view.requestLayout()
-+        view.invalidate()
 +    }
  
      fun tune(
          channel: Channel,
-@@ -773,7 +829,16 @@ class PlaybackController(
+@@ -773,7 +842,16 @@ class PlaybackController(
  
      init {
          view.player = player
