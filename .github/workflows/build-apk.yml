@@ -17,30 +17,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Clone original SwiftTV & apply modifications patch
+        run: |
+          git clone --depth 1 https://github.com/morangse/SwiftTV.git swifttv-android
+          git -C swifttv-android fetch origin 3380ce8396efc0902370716467cd7a2af0fc540e
+          git -C swifttv-android checkout 3380ce8396efc0902370716467cd7a2af0fc540e
+          git -C swifttv-android apply "$PWD/android-export/swifttv-modifications.patch"
+
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK Platform 36 & Build Tools 36
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Prepare patched SwiftTV Android source
-        run: |
-          if [ -f "./gradlew" ] && [ -f "./app/build.gradle.kts" ]; then
-            echo "Detected standalone Android project root."
-            mkdir -p swifttv-android
-            cp -r ./* swifttv-android/ || true
-            cp -r ./.[^.]* swifttv-android/ 2>/dev/null || true
-          else
-            git init swifttv-android
-            git -C swifttv-android remote add origin https://github.com/morangse/SwiftTV.git
-            git -C swifttv-android fetch --depth 1 origin 3380ce8396efc0902370716467cd7a2af0fc540e
-            git -C swifttv-android checkout FETCH_HEAD
-            git -C swifttv-android apply "$PWD/android-export/swifttv-modifications.patch"
-          fi
-
-      - name: Run unit tests & build Standard + Lite APKs
+      - name: Build Standard + Lite APKs
         working-directory: swifttv-android
         run: |
           chmod +x ./gradlew
