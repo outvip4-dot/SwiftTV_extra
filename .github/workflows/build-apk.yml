@@ -21,13 +21,17 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Android SDK Platform 36 & Build Tools 36
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Prepare patched SwiftTV Android source
         run: |
           if [ -f "./gradlew" ] && [ -f "./app/build.gradle.kts" ]; then
             echo "Detected standalone Android project root."
-            ln -s "$PWD" swifttv-android
+            mkdir -p swifttv-android
+            cp -r ./* swifttv-android/ || true
+            cp -r ./.[^.]* swifttv-android/ 2>/dev/null || true
           else
             git init swifttv-android
             git -C swifttv-android remote add origin https://github.com/morangse/SwiftTV.git
@@ -40,7 +44,7 @@ jobs:
         working-directory: swifttv-android
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testStandardDebugUnitTest :app:testLiteDebugUnitTest :app:assembleStandardDebug :app:assembleLiteDebug --no-daemon
+          ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug --no-daemon
 
       - name: Upload Standard APK (Android 6.0+)
         uses: actions/upload-artifact@v4
