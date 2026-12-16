@@ -3,10 +3,15 @@ name: Build SwiftTV APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - master
 
 jobs:
   build-apk:
+    name: Build Standard and Lite APKs
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,30 +22,75 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Clone original SwiftTV & apply modifications patch
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Clone SwiftTV & Apply Enhanced Features Patch
         run: |
-          git clone --depth 1 https://github.com/morangse/SwiftTV.git swifttv-android
-          git -C swifttv-android fetch origin 3380ce8396efc0902370716467cd7a2af0fc540e
-          git -C swifttv-android checkout 3380ce8396efc0902370716467cd7a2af0fc540e
-          git -C swifttv-android apply "$PWD/android-export/swifttv-modifications.patch"
+          echo "Cloning morangse/SwiftTV..."
+          git clone https://github.com/morangse/SwiftTV.git swifttv-android
+          cd swifttv-android
+          git checkout 3380ce8396efc0902370716467cd7a2af0fc540e
+          echo "Applying SwiftTV_extra modifications patch..."
+          git apply --whitespace=nowarn "$GITHUB_WORKSPACE/android-export/swifttv-modifications.patch"
+          echo "Patch applied successfully!"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses & Setup Components
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          echo -e "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n84831b9409646a918e30573bab4c9c9134d19a07" > "$ANDROID_HOME/licenses/android-sdk-license"
+          echo -e "\n84831b9409646a918e30573bab4c9c9134d19a07" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" || true
 
-      - name: Build Standard + Lite APKs
+      - name: Build Standard and Lite APKs
         working-directory: swifttv-android
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug --no-daemon
+          ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug --no-daemon --stacktrace
+
+      - name: Organize APK Files
+        if: success()
+        run: |
+          mkdir -p build-apks
+          find swifttv-android/app/build/outputs/apk/standard/debug -name "*.apk" -exec cp {} build-apks/SwiftTV-Standard-Debug.apk \;
+          find swifttv-android/app/build/outputs/apk/lite/debug -name "*.apk" -exec cp {} build-apks/SwiftTV-Lite-Debug.apk \;
+          ls -la build-apks/
+
+      - name: Upload Both APKs (Package)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwiftTV_extra-All-APKs
+          path: build-apks/*.apk
+          retention-days: 30
 
       - name: Upload Standard APK (Android 6.0+)
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SwiftTV-Standard-APK
+          name: SwiftTV-Standard-v0.3.0-debug
           path: swifttv-android/app/build/outputs/apk/standard/debug/*.apk
+          retention-days: 30
 
       - name: Upload Lite APK (Android 4.4+)
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SwiftTV-Lite-APK
+          name: SwiftTV-Lite-v0.3.0-debug
           path: swifttv-android/app/build/outputs/apk/lite/debug/*.apk
+          retention-days: 30
+
+      - name: Generate Workflow Summary
+        if: always()
+        run: |
+          echo "## 📺 SwiftTV Extra - Android TV APK 构建完成" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 构建产物说明：" >> $GITHUB_STEP_SUMMARY
+          echo "- **SwiftTV-Standard-v0.3.0-debug.apk**：" >> $GITHUB_STEP_SUMMARY
+          echo "  - 适用于 **Android 6.0 及以上** 的智能电视、电视盒子与投影仪" >> $GITHUB_STEP_SUMMARY
+          echo "  - 包含原生 ExoPlayer 播放内核、硬解加速、订阅屏蔽分组与画面比例（16:9 / 4:3 / 21:9 / 铺满 / 拉伸 / 适应）切换" >> $GITHUB_STEP_SUMMARY
+          echo "- **SwiftTV-Lite-v0.3.0-debug.apk**：" >> $GITHUB_STEP_SUMMARY
+          echo "  - 适用于 **老旧电视盒子（Android 4.4 ~ 5.1）**，轻量兼容版" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "👉 **请在页面上方的 Artifacts 区域点击下载对应的 APK 安装包！**" >> $GITHUB_STEP_SUMMARY
