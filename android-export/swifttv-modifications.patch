@@ -156,6 +156,77 @@ index db4a644..05c60da 100644
              }
              val stats = root.optJSONObject("stats") ?: JSONObject()
              return CatalogState(entries, subs,
+diff --git a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt b/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
+index ad83427..e410dc2 100644
+--- a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
++++ b/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
+@@ -44,12 +44,23 @@ class CinemaBlurEngine(private val context: Context) {
+     private var rootWidth = 0
+     private var rootHeight = 0
+     private var hasValidFrame = false
++    @Volatile private var playbackFrameReady = false
+     private var running = false
+ 
+     fun attach(video: PlayerView) {
+         playerView = video
+     }
+ 
++    fun setPlaybackFrameReady(ready: Boolean) {
++        playbackFrameReady = ready
++        if (!ready) {
++            hasValidFrame = false
++            stop()
++        } else {
++            syncState()
++        }
++    }
++
+     fun registerConsumer(view: View) {
+         if (BuildConfig.IS_LITE) return
+         if (consumers.none { it.get() === view }) {
+@@ -61,7 +72,7 @@ class CinemaBlurEngine(private val context: Context) {
+     fun syncState() {
+         if (BuildConfig.IS_LITE) return
+         consumers.removeAll { it.get() == null }
+-        val shouldRun = !TvStyle.lightweight(context) && consumers.any { ref ->
++        val shouldRun = playbackFrameReady && !TvStyle.lightweight(context) && consumers.any { ref ->
+             val v = ref.get()
+             v != null && v.isShown && v.width > 0 && v.height > 0
+         }
+@@ -85,25 +96,28 @@ class CinemaBlurEngine(private val context: Context) {
+             val targetBitmap = bitmap
+             val px = pixels
+             val tmp = scratch
+-            if (BuildConfig.IS_LITE || TvStyle.lightweight(context) || targetBitmap == null || px == null || tmp == null) {
++            if (BuildConfig.IS_LITE || !playbackFrameReady || TvStyle.lightweight(context) || targetBitmap == null || px == null || tmp == null) {
+                 hasValidFrame = false
+                 running = false
+                 return
+             }
+             val pv = playerView
+             val tv = pv?.videoSurfaceView as? TextureView
+-            if (tv != null && tv.isAvailable && pv.width > 0 && pv.height > 0) {
++            if (tv != null && tv.isAvailable && tv.width > 0 && tv.height > 0 && pv.width > 0 && pv.height > 0) {
+                 pv.getLocationOnScreen(rootLoc)
+                 rootWidth = pv.width
+                 rootHeight = pv.height
+-                val captured = runCatching { tv.getBitmap(targetBitmap) }.getOrNull()
+-                if (captured != null) {
+-                    targetBitmap.getPixels(px, 0, bufW, 0, 0, bufW, bufH)
++                val capturedOk = runCatching {
++                    val captured = tv.getBitmap(targetBitmap)
++                    captured.getPixels(px, 0, bufW, 0, 0, bufW, bufH)
+                     blurSeparable(px, tmp, bufW, bufH, radius = 6)
+                     blurSeparable(px, tmp, bufW, bufH, radius = 5)
+                     blurSeparable(px, tmp, bufW, bufH, radius = 3)
+                     applyDarkGlassMaterial(px)
+                     targetBitmap.setPixels(px, 0, bufW, 0, 0, bufW, bufH)
++                    true
++                }.getOrDefault(false)
++                if (capturedOk) {
+                     hasValidFrame = true
+                     consumers.forEach { it.get()?.takeIf(View::isShown)?.invalidate() }
+                 }
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 index 151d7a0..3ffeefa 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
@@ -257,11 +328,203 @@ index 151d7a0..3ffeefa 100644
              onTrailingFocus = { focused ->
                  pill.setTextColor(if (focused) TvStyle.inkOnPorcelain else TvStyle.ink)
                  pill.background = TvStyle.badge(context, onPorcelain = focused)
+diff --git a/app/src/main/java/app/swifttv/player/CrashDiag.kt b/app/src/main/java/app/swifttv/player/CrashDiag.kt
+new file mode 100644
+index 0000000..e41df42
+--- /dev/null
++++ b/app/src/main/java/app/swifttv/player/CrashDiag.kt
+@@ -0,0 +1,126 @@
++package app.swifttv.player
++
++import android.annotation.SuppressLint
++import android.content.Context
++import android.util.Log
++
++/**
++ * Records uncaught playback/UI exceptions and abrupt native terminations across restarts,
++ * automatically switching Standard builds into a safe SurfaceView + core-audio fallback mode
++ * if a crash occurred while connecting or initializing playback.
++ */
++object CrashDiag {
++    data class Report(val trace: String, val stage: String)
++
++    private const val PREF_NAME = "swifttv_crash_diag"
++    private const val KEY_TRACE = "crash_trace"
++    private const val KEY_STAGE = "crash_stage"
++    private const val KEY_ACTIVE_STAGE = "active_stage"
++    private const val KEY_SAFE_MODE = "safe_mode"
++
++    @Volatile private var installed = false
++    @Volatile private var lastStage = ""
++
++    fun install(app: Context) {
++        if (installed) return
++        installed = true
++        val appCtx = app.applicationContext
++        val previous = Thread.getDefaultUncaughtExceptionHandler()
++        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
++            runCatching {
++                recordException(appCtx, thread, throwable)
++            }
++            if (previous != null) {
++                previous.uncaughtException(thread, throwable)
++            }
++        }
++    }
++
++    @SuppressLint("ApplySharedPref")
++    fun markStage(context: Context, stage: String) {
++        if (stage == lastStage) return
++        lastStage = stage
++        runCatching {
++            val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
++            prefs.edit().putString(KEY_ACTIVE_STAGE, stage).commit()
++        }
++    }
++
++    fun isSafeMode(context: Context): Boolean = runCatching {
++        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
++            .getBoolean(KEY_SAFE_MODE, false)
++    }.getOrDefault(false)
++
++    @SuppressLint("ApplySharedPref")
++    fun setSafeMode(context: Context, enabled: Boolean) {
++        runCatching {
++            context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
++                .edit().putBoolean(KEY_SAFE_MODE, enabled).commit()
++        }
++    }
++
++    @SuppressLint("ApplySharedPref")
++    fun consumeStartupReport(context: Context): Report? = runCatching {
++        val appCtx = context.applicationContext
++        val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
++        val trace = prefs.getString(KEY_TRACE, "").orEmpty().trim()
++        val crashStage = prefs.getString(KEY_STAGE, "").orEmpty().trim()
++        val activeStage = prefs.getString(KEY_ACTIVE_STAGE, "").orEmpty().trim()
++        lastStage = ""
++        val stuckInPlayback = activeStage == "connecting" || activeStage == "player_init"
++        if (trace.isEmpty() && !stuckInPlayback) {
++            if (activeStage.isNotEmpty()) {
++                prefs.edit().remove(KEY_ACTIVE_STAGE).commit()
++            }
++            return@runCatching null
++        }
++        val effectiveStage = crashStage.ifEmpty { activeStage }
++        val shouldEnableSafeMode = trace.isNotEmpty() || stuckInPlayback
++        val editor = prefs.edit()
++            .remove(KEY_TRACE)
++            .remove(KEY_STAGE)
++            .remove(KEY_ACTIVE_STAGE)
++        if (shouldEnableSafeMode) editor.putBoolean(KEY_SAFE_MODE, true)
++        editor.commit()
++        if (shouldEnableSafeMode) {
++            TvStyle.setLightweight(appCtx, true)
++        }
++        Report(trace = trace, stage = effectiveStage)
++    }.getOrNull()
++
++    @SuppressLint("ApplySharedPref")
++    private fun recordException(appCtx: Context, thread: Thread, throwable: Throwable) {
++        val trace = formatTrace(thread, throwable, lastStage)
++        Log.e("SwiftTVCrash", trace)
++        val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
++        val stage = prefs.getString(KEY_ACTIVE_STAGE, "").orEmpty().ifEmpty { lastStage }
++        prefs.edit()
++            .putString(KEY_TRACE, trace)
++            .putString(KEY_STAGE, stage)
++            .putBoolean(KEY_SAFE_MODE, true)
++            .commit()
++    }
++
++    private fun formatTrace(thread: Thread, throwable: Throwable, stage: String): String {
++        val sb = StringBuilder()
++        if (stage.isNotEmpty()) sb.append("阶段: ").append(stage).append('\n')
++        sb.append("线程: ").append(thread.name).append('\n')
++        var cur: Throwable? = throwable
++        var depth = 0
++        while (cur != null && depth < 4) {
++            if (depth > 0) sb.append("Caused by: ")
++            sb.append(cur.javaClass.name)
++            val msg = cur.message
++            if (!msg.isNullOrBlank()) sb.append(": ").append(msg)
++            sb.append('\n')
++            val frames = cur.stackTrace
++            val limit = minOf(frames.size, if (depth == 0) 10 else 6)
++            for (i in 0 until limit) {
++                sb.append("  at ").append(frames[i]).append('\n')
++            }
++            cur = cur.cause
++            depth++
++        }
++        return sb.toString().trim()
++    }
++}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..4e7b64a 100644
+index ecfa375..b5265b2 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
-@@ -445,6 +445,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     private var startupAutoRefreshAttempted = false
+     private var pendingPushB64: String? = null
+     private var startupSourceDialog: View? = null
++    private var pendingCrashReport: CrashDiag.Report? = null
+ 
+     private val numberPad = ChannelNumberPad()
+     private val commitNumberRunnable = Runnable { commitNumberSelection() }
+@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         network = Network(cacheDir)
+         artwork = ChannelLogos(this, network)
+         epg = EpgRepository(this, network)
++        pendingCrashReport = CrashDiag.consumeStartupReport(this)
+         blurEngine = CinemaBlurEngine(this)
+ 
+         root = object : FrameLayout(this) {
+@@ -257,11 +259,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
+         backgrounded = false
+         if (controller == null) {
++            CrashDiag.markStage(this, "player_init")
+             controller = PlaybackController(this, store, network, video, this)
++            CrashDiag.markStage(this, "")
+             val channels = availableChannels()
+             val start = CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)
++            val crashReport = pendingCrashReport
++            pendingCrashReport = null
+             landing.visibility = if (start == null) View.VISIBLE else View.GONE
+-            if (overlayMode == "pair" || overlayMode == "export") {
++            if (crashReport != null) {
++                val detail = if (crashReport.trace.isNotEmpty()) {
++                    "上次播放发生异常并已自动切换兼容模式（SurfaceView + 关闭扩展音频）。\n\n" + crashReport.trace.take(520)
++                } else {
++                    "上次在「正在连接线路」阶段发生底层闪退，已自动切换为安全兼容模式（SurfaceView + 关闭扩展音频）。"
++                }
++                showModal(
++                    title = "检测到上次播放闪退",
++                    message = detail,
++                    primaryLabel = if (start != null) "安全模式重试" else "打开频道列表",
++                    secondaryLabel = "稍后",
++                    extraLabel = if (start != null) "打开频道列表" else null,
++                    onExtra = if (start != null) { { showChannels() } } else null
++                ) {
++                    if (start != null) controller?.tune(start, diagnoseStartup = !isolatedTestMode)
++                    else showChannels()
++                    true
++                }
++            } else if (overlayMode == "pair" || overlayMode == "export") {
+                 showPairing(export = overlayMode == "export", onboarding = start == null && overlayMode == "pair")
+             } else if (start == null) {
+                 showPairing(onboarding = true)
+@@ -304,6 +328,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         backgrounded = true
+         if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
+         startupSourceDialog = null
++        CrashDiag.markStage(this, "")
++        blurEngine.setPlaybackFrameReady(false)
+         blurEngine.stop()
+         controller?.stopProbe(false)
+         closeSession()
+@@ -445,6 +471,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              currentGroup = group,
              routingLabel = routingLabel(),
              switchDirectionLabel = switchDirectionLabel(),
@@ -269,7 +532,7 @@ index ecfa375..4e7b64a 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +530,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +556,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -277,7 +540,7 @@ index ecfa375..4e7b64a 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -608,6 +610,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -608,6 +636,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      channel = channel,
                      specSummary = specSummary,
                      isFavorite = channel.id in store.snapshot().favorites,
@@ -285,7 +548,7 @@ index ecfa375..4e7b64a 100644
                      previousChannel = prevChannel,
                      routes = routes
                  )
-@@ -620,6 +623,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -620,6 +649,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  return added
              }
  
@@ -294,7 +557,7 @@ index ecfa375..4e7b64a 100644
              override fun onReconnect(channel: Channel) {
                  closeOverlay(animate = false)
                  controller?.tune(channel, explicitRetry = true)
-@@ -816,8 +821,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +847,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -312,7 +575,7 @@ index ecfa375..4e7b64a 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +839,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +865,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -432,7 +695,7 @@ index ecfa375..4e7b64a 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1098,11 +1178,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1204,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -449,7 +712,7 @@ index ecfa375..4e7b64a 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1204,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1230,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -464,8 +727,25 @@ index ecfa375..4e7b64a 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
+@@ -1303,7 +1422,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                     val channels = availableChannels()
+                     ribbon?.updateCatalog(channels, store.snapshot().favorites)
+                     refreshEpg(false)
+-                    if (controller?.current == null) {
++                    if (controller?.current == null && !modalHost.isNotEmpty()) {
+                         CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
+                             landing.visibility = View.GONE
+                             controller?.tune(it, explicitRetry = true)
+@@ -1392,6 +1511,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     }
+ 
+     override fun onFirstFrame(channel: Channel, ms: Long) {
++        blurEngine.setPlaybackFrameReady(true)
+         if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
+         landing.visibility = View.GONE
+         syncChannelCursor(channel.id)
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..a025764 100644
+index 651acfc..c849b75 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
 @@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException
@@ -490,7 +770,7 @@ index 651acfc..a025764 100644
              .setEnableDecoderFallback(true)
 -            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 +            .setExtensionRendererMode(
-+                if (isFfmpegAudioAvailable()) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
++                if (!CrashDiag.isSafeMode(context) && isFfmpegAudioAvailable()) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
 +                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
 +            )
      )
@@ -581,7 +861,39 @@ index 651acfc..a025764 100644
  
      fun tune(
          channel: Channel,
-@@ -773,7 +842,16 @@ class PlaybackController(
+@@ -510,6 +579,7 @@ class PlaybackController(
+                 DefaultMediaSourceFactory(factory, extractorsFactory).createMediaSource(item)
+             }
+         }
++        CrashDiag.markStage(context, "connecting")
+         player.setMediaSource(mediaSource)
+         player.prepare()
+         player.playWhenReady = true
+@@ -576,6 +646,7 @@ class PlaybackController(
+     }
+ 
+     private fun fail(message: String) {
++        CrashDiag.markStage(context, "")
+         val failedEntry = entry ?: return
+         Log.w("SwiftTVMetric", "source_failed source=" + sourceId(failedEntry.url) + " error=" + DiagnosticRedaction.message(message))
+         finishSource(failed = true)
+@@ -737,6 +808,7 @@ class PlaybackController(
+     }
+ 
+     fun stop() {
++        CrashDiag.markStage(context, "")
+         cancelPending()
+         startupSourceCheck = null
+         if (probing) stopProbe(false)
+@@ -748,6 +820,7 @@ class PlaybackController(
+         callback.onStreamSpecChanged(streamSpec)
+     }
+     fun close() {
++        CrashDiag.markStage(context, "")
+         if (closed) return
+         closed = true
+         cancelPending()
+@@ -773,7 +846,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -598,11 +910,43 @@ index 651acfc..a025764 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+@@ -858,6 +940,7 @@ class PlaybackController(
+                 val window = Timeline.Window()
+                 if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
+                 if (eventTime.timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId != switchId) return
++                CrashDiag.markStage(context, "")
+                 firstFrame = true
+                 probeFirstFrameAt = SystemClock.elapsedRealtime()
+                 val ms = probeFirstFrameAt - requestedAt
+diff --git a/app/src/main/java/app/swifttv/player/StartupRuntime.kt b/app/src/main/java/app/swifttv/player/StartupRuntime.kt
+index 9c3037d..83861fe 100644
+--- a/app/src/main/java/app/swifttv/player/StartupRuntime.kt
++++ b/app/src/main/java/app/swifttv/player/StartupRuntime.kt
+@@ -30,7 +30,7 @@ class SwiftTvApplication : Application() {
+         AppCompatInit.attachBaseContext(this)
+     }
+ 
+-    override fun onCreate() { super.onCreate(); StartupRuntime.attach(this) }
++    override fun onCreate() { super.onCreate(); CrashDiag.install(this); StartupRuntime.attach(this) }
+ }
+ 
+ /** All Android integration is here; launch decisions stay in StartupPolicy for regression tests. */
 diff --git a/app/src/main/java/app/swifttv/player/TvStyle.kt b/app/src/main/java/app/swifttv/player/TvStyle.kt
-index 6f23518..58ebddc 100644
+index 6f23518..7157ecc 100644
 --- a/app/src/main/java/app/swifttv/player/TvStyle.kt
 +++ b/app/src/main/java/app/swifttv/player/TvStyle.kt
-@@ -32,6 +32,20 @@ enum class FontScaleMode(val key: String, val title: String, val multiplier: Flo
+@@ -1,7 +1,10 @@
+ package app.swifttv.player
+ 
+ import android.app.ActivityManager
++import android.app.UiModeManager
+ import android.content.Context
++import android.content.pm.PackageManager
++import android.content.res.Configuration
+ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.ColorFilter
+@@ -32,6 +35,20 @@ enum class FontScaleMode(val key: String, val title: String, val multiplier: Flo
      }
  }
  
@@ -623,7 +967,7 @@ index 6f23518..58ebddc 100644
  /**
   * Obsidian Crystal & Porcelain Luminance Design Tokens (tvOS / visionOS Optical System):
   * Pure achromatic dark crystal surfaces + real backdrop vibrancy + crisp porcelain focus.
-@@ -72,6 +86,13 @@ object TvStyle {
+@@ -72,16 +89,30 @@ object TvStyle {
      fun setFontScaleMode(c: Context, mode: FontScaleMode) {
          c.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit { putString("fontScaleMode", mode.key) }
      }
@@ -637,3 +981,20 @@ index 6f23518..58ebddc 100644
  
      fun fontScale(c: Context): Float =
          (c.resources.configuration.fontScale * fontScaleMode(c).multiplier).coerceIn(0.85f, 2.0f)
+ 
+     fun sp(c: Context, baseSp: Float): Float = baseSp * fontScaleMode(c).multiplier
+ 
++    fun isTvDevice(c: Context): Boolean = runCatching {
++        val pm = c.packageManager
++        pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
++            (c.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
++    }.getOrDefault(false)
++
+     fun lightweight(c: Context): Boolean {
+         if (BuildConfig.IS_LITE) return true
+         val p = c.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+         if (p.contains("lightweight")) return p.getBoolean("lightweight", false)
++        if (!isTvDevice(c)) return true
+         val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+         return manager.isLowRamDevice || manager.memoryClass <= 96
+     }
