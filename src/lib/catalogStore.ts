@@ -17,6 +17,7 @@ const DEFAULT_CATALOG: CatalogState = {
   entries: [],
   subscriptions: [],
   favorites: [],
+  hiddenChannels: [],
   lastChannel: '',
   stats: {},
   customEpgUrl: '',
@@ -46,6 +47,7 @@ export function loadCatalogState(): CatalogState {
           }))
         : [],
       favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+      hiddenChannels: Array.isArray(parsed.hiddenChannels) ? parsed.hiddenChannels : [],
       lastChannel: typeof parsed.lastChannel === 'string' ? parsed.lastChannel : '',
       stats: parsed.stats && typeof parsed.stats === 'object' ? parsed.stats : {},
       customEpgUrl: typeof parsed.customEpgUrl === 'string' ? parsed.customEpgUrl : '',
@@ -146,6 +148,31 @@ export function toggleFavoriteInState(state: CatalogState, channelId: string): C
     favorites: exists
       ? state.favorites.filter((f) => f !== channelId)
       : [...state.favorites, channelId],
+  };
+}
+
+export function hideChannelInState(state: CatalogState, channelId: string): CatalogState {
+  const clean = channelId.trim();
+  if (!clean || state.hiddenChannels.includes(clean)) return state;
+  return {
+    ...state,
+    hiddenChannels: [...state.hiddenChannels, clean],
+  };
+}
+
+export function unhideChannelInState(state: CatalogState, channelId: string): CatalogState {
+  if (!state.hiddenChannels.includes(channelId)) return state;
+  return {
+    ...state,
+    hiddenChannels: state.hiddenChannels.filter((id) => id !== channelId),
+  };
+}
+
+export function clearHiddenChannelsInState(state: CatalogState): CatalogState {
+  if (state.hiddenChannels.length === 0) return state;
+  return {
+    ...state,
+    hiddenChannels: [],
   };
 }
 

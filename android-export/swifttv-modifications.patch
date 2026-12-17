@@ -69,7 +69,7 @@ index e16b328..4080778 100644
     del.onclick=async function(){
      if(busy)return;setBusy(true);
 diff --git a/app/src/main/java/app/swifttv/player/Catalog.kt b/app/src/main/java/app/swifttv/player/Catalog.kt
-index 803b93b..c7347f4 100644
+index 803b93b..4050c35 100644
 --- a/app/src/main/java/app/swifttv/player/Catalog.kt
 +++ b/app/src/main/java/app/swifttv/player/Catalog.kt
 @@ -52,7 +52,8 @@ object SubscriptionRefreshPolicy {
@@ -82,9 +82,13 @@ index 803b93b..c7347f4 100644
  )
  data class CatalogState(
      val entries: List<Entry> = emptyList(),
-@@ -62,10 +63,27 @@ data class CatalogState(
+@@ -60,12 +61,44 @@ data class CatalogState(
+     val favorites: Set<String> = emptySet(),
+     val lastChannel: String = "",
      val stats: Map<String, SourceStat> = emptyMap(),
-     val customEpgUrl: String = ""
+-    val customEpgUrl: String = ""
++    val customEpgUrl: String = "",
++    val hiddenChannels: Set<String> = emptySet()
  ) {
 -    fun channels(): List<Channel> = ChannelOrdering.order(entries.groupBy { it.channelId }.map { (id, list) ->
 -        val logo = list.firstNotNullOfOrNull { it.logoUrl.takeIf(String::isNotBlank) }.orEmpty()
@@ -93,12 +97,26 @@ index 803b93b..c7347f4 100644
 +    fun channels(): List<Channel> {
 +        val blockedBySub = subscriptions.associate { it.id to it.blockedGroups }
 +        val visibleEntries = entries.filter { entry ->
-+            entry.group !in (blockedBySub[entry.subscriptionId] ?: emptySet())
++            entry.channelId !in hiddenChannels &&
++                entry.group !in (blockedBySub[entry.subscriptionId] ?: emptySet())
 +        }
 +        return ChannelOrdering.order(visibleEntries.groupBy { it.channelId }.map { (id, list) ->
 +            val logo = list.firstNotNullOfOrNull { it.logoUrl.takeIf(String::isNotBlank) }.orEmpty()
 +            Channel(id, list.first().name, list.first().group, list.distinctBy { it.url }, logoUrl = logo)
 +        })
++    }
++
++    fun hiddenChannelList(): List<Channel> {
++        if (hiddenChannels.isEmpty()) return emptyList()
++        val grouped = entries.filter { it.channelId in hiddenChannels }.groupBy { it.channelId }
++        val resolved = grouped.map { (id, list) ->
++            val logo = list.firstNotNullOfOrNull { it.logoUrl.takeIf(String::isNotBlank) }.orEmpty()
++            Channel(id, list.first().name, list.first().group, list.distinctBy { it.url }, logoUrl = logo)
++        }
++        val byId = resolved.associateBy { it.id }
++        val missingIds = hiddenChannels.filter { it !in byId }
++            .map { id -> Channel(id, id.removePrefix("id:").removePrefix("name:"), "已隐藏", emptyList()) }
++        return ChannelOrdering.order(resolved) + missingIds
 +    }
 +
 +    fun groupsForSubscription(subscriptionId: String): List<Pair<String, Int>> {
@@ -115,7 +133,7 @@ index 803b93b..c7347f4 100644
      fun allEpgUrls(): List<String> = buildList {
          if (customEpgUrl.isNotBlank()) add(customEpgUrl.trim())
 diff --git a/app/src/main/java/app/swifttv/player/CatalogStore.kt b/app/src/main/java/app/swifttv/player/CatalogStore.kt
-index db4a644..05c60da 100644
+index db4a644..0608b23 100644
 --- a/app/src/main/java/app/swifttv/player/CatalogStore.kt
 +++ b/app/src/main/java/app/swifttv/player/CatalogStore.kt
 @@ -11,8 +11,12 @@ class CatalogStore(context: Context) {
@@ -146,17 +164,39 @@ index db4a644..05c60da 100644
      @Synchronized fun removeSubscription(id: String) {
          persist(state.copy(entries = state.entries.filterNot { it.subscriptionId == id },
              subscriptions = state.subscriptions.filterNot { it.id == id }))
-@@ -82,7 +92,8 @@ class CatalogStore(context: Context) {
+@@ -32,6 +42,19 @@ class CatalogStore(context: Context) {
+         if (trimmed.isNotEmpty()) httpUri(trimmed)
+         if (state.customEpgUrl != trimmed) persist(state.copy(customEpgUrl = trimmed))
+     }
++    @Synchronized fun hideChannel(id: String) {
++        val clean = id.trim()
++        if (clean.isEmpty() || clean in state.hiddenChannels) return
++        persist(state.copy(hiddenChannels = state.hiddenChannels + clean))
++    }
++    @Synchronized fun unhideChannel(id: String) {
++        if (id !in state.hiddenChannels) return
++        persist(state.copy(hiddenChannels = state.hiddenChannels - id))
++    }
++    @Synchronized fun clearHiddenChannels() {
++        if (state.hiddenChannels.isEmpty()) return
++        persist(state.copy(hiddenChannels = emptySet()))
++    }
+     @Synchronized fun favorite(id: String): Boolean {
+         val next = state.favorites.toMutableSet()
+         val added = if (id in next) { next.remove(id); false } else { next.add(id); true }
+@@ -82,8 +105,9 @@ class CatalogStore(context: Context) {
                  .put("headers", JSONObject(e.headers)) }))
              .put("subscriptions", JSONArray(s.subscriptions.map { sub -> JSONObject().put("id", sub.id)
                  .put("name", sub.name).put("url", sub.url).put("updatedAt", sub.updatedAt)
 -                .put("etag", sub.etag).put("lastModified", sub.lastModified).put("epgUrl", sub.epgUrl) }))
+-            .put("favorites", JSONArray(s.favorites.toList())).put("lastChannel", s.lastChannel)
 +                .put("etag", sub.etag).put("lastModified", sub.lastModified).put("epgUrl", sub.epgUrl)
 +                .put("blockedGroups", JSONArray(sub.blockedGroups.toList())) }))
-             .put("favorites", JSONArray(s.favorites.toList())).put("lastChannel", s.lastChannel)
++            .put("favorites", JSONArray(s.favorites.toList())).put("hiddenChannels", JSONArray(s.hiddenChannels.toList())).put("lastChannel", s.lastChannel)
              .put("stats", JSONObject().apply { s.stats.forEach { (key, x) -> put(key, JSONObject()
                  .put("attempts", x.attempts).put("successes", x.successes).put("firstFrameMs", x.firstFrameMs)
-@@ -102,8 +113,11 @@ class CatalogStore(context: Context) {
+                 .put("rebufferMs", x.rebufferMs).put("playedMs", x.playedMs).put("checkedAt", x.checkedAt)
+@@ -102,9 +126,13 @@ class CatalogStore(context: Context) {
                      e.optString("profile"), e.optString("logo"))
              }
              val subs = root.getJSONArray("subscriptions").objects().map { e ->
@@ -167,8 +207,19 @@ index db4a644..05c60da 100644
 -                    e.optString("etag"), e.optString("lastModified"), e.optString("epgUrl"))
 +                    e.optString("etag"), e.optString("lastModified"), e.optString("epgUrl"), blocked)
              }
++            val hidden = root.optJSONArray("hiddenChannels")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
              val stats = root.optJSONObject("stats") ?: JSONObject()
              return CatalogState(entries, subs,
+                 root.getJSONArray("favorites").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() },
+@@ -117,7 +145,7 @@ class CatalogStore(context: Context) {
+                         x.optInt("cancelled", if (x.optString("error").isEmpty()) maxOf(0, x.optInt("attempts") - x.optInt("successes")) else 0),
+                         x.optString("lastOutcome"),
+                         x.optString("audioCodec"))
+-                }, root.optString("customEpgUrl"))
++                }, root.optString("customEpgUrl"), hidden)
+         }
+         private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+     }
 diff --git a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt b/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
 index ad83427..e410dc2 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
@@ -241,10 +292,14 @@ index ad83427..e410dc2 100644
                      consumers.forEach { it.get()?.takeIf(View::isShown)?.invalidate() }
                  }
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-index 151d7a0..3ffeefa 100644
+index 151d7a0..64d0720 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-@@ -67,6 +67,7 @@ class CinemaRibbonView(
+@@ -64,9 +64,11 @@ class CinemaRibbonView(
+         val versionName: String = "",
+         val subscriptionCount: Int = 0,
+         val totalChannels: Int = 0,
++        val hiddenChannelCount: Int = 0,
          val currentGroup: String = "全部",
          val routingLabel: String = "自动",
          val switchDirectionLabel: String = "自然",
@@ -252,7 +307,7 @@ index 151d7a0..3ffeefa 100644
          val startupLabel: String = "关闭",
          val fontScaleMode: FontScaleMode = FontScaleMode.STANDARD,
          val lightweight: Boolean = false,
-@@ -87,6 +88,7 @@ class CinemaRibbonView(
+@@ -87,10 +89,12 @@ class CinemaRibbonView(
          fun onToggleAutoRefreshSubscriptions(): Boolean
          fun onCycleRouting(): String
          fun onCycleSwitchDirection(): String
@@ -260,7 +315,12 @@ index 151d7a0..3ffeefa 100644
          fun onOpenStartupSettings()
          fun onShowHardwareInfo()
          fun onRefreshAll()
-@@ -108,6 +110,7 @@ class CinemaRibbonView(
+         fun onOpenSubscriptions()
++        fun onOpenHiddenChannels()
+         fun onConfigureEpg()
+         fun onProbeCurrentGroup()
+         fun onExportDiagnostics()
+@@ -108,10 +112,12 @@ class CinemaRibbonView(
          override fun onToggleAutoRefreshSubscriptions(): Boolean = true
          override fun onCycleRouting(): String = "自动"
          override fun onCycleSwitchDirection(): String = "自然"
@@ -268,31 +328,38 @@ index 151d7a0..3ffeefa 100644
          override fun onOpenStartupSettings() {}
          override fun onShowHardwareInfo() {}
          override fun onRefreshAll() {}
-@@ -131,6 +134,7 @@ class CinemaRibbonView(
-         val channel: Channel,
-         val specSummary: String,
-         val isFavorite: Boolean,
-+        val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
-         val previousChannel: Channel?,
-         val routes: List<RouteOption>
-     )
-@@ -138,6 +142,7 @@ class CinemaRibbonView(
-     interface InspectorActions {
+         override fun onOpenSubscriptions() {}
++        override fun onOpenHiddenChannels() {}
+         override fun onConfigureEpg() {}
+         override fun onProbeCurrentGroup() {}
+         override fun onExportDiagnostics() {}
+@@ -139,6 +145,7 @@ class CinemaRibbonView(
          fun buildModel(channel: Channel): InspectorModel?
          fun onToggleFavorite(channel: Channel): Boolean
-+        fun onCycleAspectRatio(): AspectRatioMode
          fun onReconnect(channel: Channel)
++        fun onHideChannel(channel: Channel)
          fun onTunePrevious(previous: Channel)
          fun onSelectRoute(channel: Channel, source: Entry)
-@@ -147,6 +152,7 @@ class CinemaRibbonView(
-     private object NoOpInspectorActions : InspectorActions {
+         fun onProbeChannel(channel: Channel)
+@@ -148,6 +155,7 @@ class CinemaRibbonView(
          override fun buildModel(channel: Channel): InspectorModel? = null
          override fun onToggleFavorite(channel: Channel): Boolean = false
-+        override fun onCycleAspectRatio(): AspectRatioMode = AspectRatioMode.FIT
          override fun onReconnect(channel: Channel) {}
++        override fun onHideChannel(channel: Channel) {}
          override fun onTunePrevious(previous: Channel) {}
          override fun onSelectRoute(channel: Channel, source: Entry) {}
-@@ -809,6 +815,9 @@ class CinemaRibbonView(
+         override fun onProbeChannel(channel: Channel) {}
+@@ -442,6 +450,9 @@ class CinemaRibbonView(
+                 inspectorActions.buildModel(currentInspected)?.let { renderInspectorPane(it) }
+             } else {
+                 showGroup()
++                post {
++                    if (rows.isEmpty()) focusActiveRailItem() else focusSelectedCard()
++                }
+             }
+         } else if (settingsMode) {
+             renderSettingsPane()
+@@ -809,6 +820,9 @@ class CinemaRibbonView(
  
          // 3. Playback & Hardware
          addSettingsSectionLabel("播放与解码")
@@ -302,28 +369,38 @@ index 151d7a0..3ffeefa 100644
          addSettingsRow(settingsSegmentRow(TvGlyph.ROUTE, "优先路由策略", "IPv4 / IPv6 与并发择优", m.routingLabel, focusKey = "routing") {
              settingsActions.onCycleRouting()
          }, backOnLeft = false)
-@@ -959,6 +968,20 @@ class CinemaRibbonView(
-         attachInspectorBackToChannelsOnLeft(favRow)
-         inspectorContent.addView(favRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+@@ -845,6 +859,12 @@ class CinemaRibbonView(
+             "共 ${m.subscriptionCount} 个源 · ${m.totalChannels} 个频道",
+             focusKey = "subs"
+         ) { _, _ -> settingsActions.onOpenSubscriptions() })
++        addSettingsRow(settingsActionRow(
++            TvGlyph.SWEEP,
++            "已隐藏频道",
++            if (m.hiddenChannelCount == 0) "暂无单独隐藏的频道" else "已隐藏 ${m.hiddenChannelCount} 个频道 · 点击恢复显示",
++            focusKey = "hidden_channels"
++        ) { _, _ -> settingsActions.onOpenHiddenChannels() })
+         addSettingsRow(settingsActionRow(
+             TvGlyph.GUIDE,
+             "XMLTV 节目单地址",
+@@ -970,6 +990,17 @@ class CinemaRibbonView(
+         attachInspectorBackToChannelsOnLeft(reconnectRow)
+         inspectorContent.addView(reconnectRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
  
-+        val aspectRow = settingsSegmentRow(
-+            TvGlyph.CONTRAST,
-+            "画面比例",
-+            "实时切换适应屏幕 / 铺满 / 16:9 / 4:3 / 21:9",
-+            model.aspectRatioMode.title,
-+            focusKey = "aspect_ratio",
++        val hideRow = settingsActionRow(
++            TvGlyph.SWEEP,
++            "隐藏此频道",
++            "从频道列表中隐藏，可在设置中恢复显示",
++            focusKey = "hide",
 +            focusMap = inspectorFocusViews,
 +            onFocusedKey = { lastInspectorFocusKey = it }
-+        ) {
-+            inspectorActions.onCycleAspectRatio().title
-+        }
-+        attachInspectorBackToChannelsOnLeft(aspectRow)
-+        inspectorContent.addView(aspectRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
++        ) { _, _ -> inspectorActions.onHideChannel(model.channel) }
++        attachInspectorBackToChannelsOnLeft(hideRow)
++        inspectorContent.addView(hideRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
 +
-         val reconnectRow = settingsActionRow(
-             TvGlyph.UNDO,
-             "重新连接此频道",
-@@ -1270,6 +1293,8 @@ class CinemaRibbonView(
+         model.previousChannel?.let { prev ->
+             val prevRow = settingsActionRow(
+                 TvGlyph.PLAYBACK,
+@@ -1270,6 +1301,8 @@ class CinemaRibbonView(
          subtitle: String,
          initialValue: String,
          focusKey: String? = null,
@@ -332,7 +409,7 @@ index 151d7a0..3ffeefa 100644
          onCycle: () -> String
      ): LinearLayout {
          val pill = TextView(context).apply {
-@@ -1287,6 +1312,8 @@ class CinemaRibbonView(
+@@ -1287,6 +1320,8 @@ class CinemaRibbonView(
              subtitle = subtitle,
              trailing = pill,
              focusKey = focusKey,
@@ -482,7 +559,7 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..722593f 100644
+index ecfa375..620aaf1 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -90,6 +90,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
@@ -574,7 +651,11 @@ index ecfa375..722593f 100644
          super.onDestroy()
      }
  
-@@ -445,6 +478,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -442,9 +475,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             versionName = BuildConfig.VERSION_NAME,
+             subscriptionCount = snap.subscriptions.size,
+             totalChannels = availableChannels().size,
++            hiddenChannelCount = snap.hiddenChannels.size,
              currentGroup = group,
              routingLabel = routingLabel(),
              switchDirectionLabel = switchDirectionLabel(),
@@ -582,7 +663,7 @@ index ecfa375..722593f 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +563,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +564,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -590,24 +671,34 @@ index ecfa375..722593f 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -608,6 +643,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
-                     channel = channel,
-                     specSummary = specSummary,
-                     isFavorite = channel.id in store.snapshot().favorites,
-+                    aspectRatioMode = TvStyle.aspectRatioMode(this@MainActivity),
-                     previousChannel = prevChannel,
-                     routes = routes
-                 )
-@@ -620,6 +656,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
-                 return added
+@@ -543,6 +579,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 refreshEpg(true)
+             }
+             override fun onOpenSubscriptions() { showSubscriptions() }
++            override fun onOpenHiddenChannels() { showHiddenChannels() }
+             override fun onConfigureEpg() { configureEpgDialog() }
+             override fun onProbeCurrentGroup() {
+                 val selected = availableChannels().filter {
+@@ -625,6 +662,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 controller?.tune(channel, explicitRetry = true)
              }
  
-+            override fun onCycleAspectRatio(): AspectRatioMode = cycleAspectRatioMode()
++            override fun onHideChannel(channel: Channel) {
++                hideSingleChannel(channel)
++            }
 +
-             override fun onReconnect(channel: Channel) {
+             override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
-                 controller?.tune(channel, explicitRetry = true)
-@@ -816,8 +854,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 syncChannelCursor(previous.id)
+@@ -688,6 +729,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 "settings" -> showSettings(tabIndex = lastSettingsTab)
+                 "startup" -> showStartupSettings()
+                 "subscriptions" -> showSubscriptions()
++                "hidden_channels" -> showHiddenChannels()
+                 else -> closeOverlay()
+             }
+         } finally { restoringMenu = false }
+@@ -816,8 +858,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -619,13 +710,61 @@ index ecfa375..722593f 100644
 +        return next
 +    }
 +
++    private fun hideSingleChannel(channel: Channel) {
++        store.hideChannel(channel.id)
++        syncCatalogAfterFilterChange()
++        if (availableChannels().isEmpty()) {
++            closeOverlay(animate = false)
++            landing.visibility = View.VISIBLE
++        }
++        toast("已隐藏「${channel.name}」，可在设置 → 已隐藏频道恢复")
++    }
++
++    private fun showHiddenChannels() {
++        val hidden = store.snapshot().hiddenChannelList()
++        val panel = sheet("", "已隐藏频道", "点击频道即可恢复显示到频道列表中", "hidden_channels")
++        if (hidden.isEmpty()) {
++            panel.addInfoBlock("当前没有单独隐藏的频道。可在频道「线路与收藏」菜单中点击「隐藏此频道」。")
++        } else {
++            panel.addSectionHeader("点击恢复单个频道（共 ${hidden.size} 个）")
++            hidden.forEach { ch ->
++                panel.addActionRow(
++                    title = ch.name,
++                    subtitle = ch.group,
++                    accessory = "恢复显示",
++                    glyph = TvGlyph.UNDO
++                ) { _, _ ->
++                    store.unhideChannel(ch.id)
++                    syncCatalogAfterFilterChange()
++                    restoringMenu = true
++                    try { showHiddenChannels() } finally { restoringMenu = false }
++                    toast("已恢复「${ch.name}」")
++                }
++            }
++            panel.addSectionHeader("批量操作")
++            panel.addActionRow(
++                title = "恢复全部隐藏频道",
++                subtitle = "将所有 ${hidden.size} 个隐藏频道重新显示",
++                accessory = "全部恢复",
++                glyph = TvGlyph.REFRESH
++            ) { _, _ ->
++                store.clearHiddenChannels()
++                syncCatalogAfterFilterChange()
++                restoringMenu = true
++                try { showHiddenChannels() } finally { restoringMenu = false }
++                toast("已恢复全部隐藏频道")
++            }
++        }
++        panel.focusFirstRow()
++    }
++
      private fun showSubscriptions() {
 -        val panel = sheet("", "订阅管理", "删除单个订阅不会影响其他订阅或收藏记录", "subscriptions")
 +        val panel = sheet("", "订阅管理", "点击订阅可配置屏蔽分组，或删除单个订阅", "subscriptions")
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +872,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +924,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -745,7 +884,7 @@ index ecfa375..722593f 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1098,11 +1211,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1263,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -762,7 +901,7 @@ index ecfa375..722593f 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1237,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1289,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -777,7 +916,7 @@ index ecfa375..722593f 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1429,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1481,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -786,7 +925,7 @@ index ecfa375..722593f 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1392,6 +1518,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1392,6 +1570,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1112,3 +1251,31 @@ index 6f23518..7157ecc 100644
          val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
          return manager.isLowRamDevice || manager.memoryClass <= 96
      }
+diff --git a/app/src/test/java/app/swifttv/player/CatalogTest.kt b/app/src/test/java/app/swifttv/player/CatalogTest.kt
+index abf936e..137b678 100644
+--- a/app/src/test/java/app/swifttv/player/CatalogTest.kt
++++ b/app/src/test/java/app/swifttv/player/CatalogTest.kt
+@@ -239,4 +239,23 @@ class CatalogTest {
+         assertEquals("KodiUA", parsed.entries.single().headers["User-Agent"])
+         assertEquals("https://henan.example/", parsed.entries.single().headers["Referer"])
+     }
++
++    @Test fun hidesSingleChannelAndPreservesJsonRoundTrip() {
++        val parsed = M3uParser.parse("""
++            #EXTM3U
++            #EXTINF:-1 tvg-id="CCTV1.cn@HD" group-title="央视",CCTV-1
++            https://one.example/cctv1.m3u8
++            #EXTINF:-1 tvg-id="CCTV2.cn@HD" group-title="央视",CCTV-2
++            https://one.example/cctv2.m3u8
++        """.trimIndent())
++        val state = CatalogState(
++            entries = parsed.entries,
++            favorites = setOf("cctv-1"),
++            hiddenChannels = setOf("cctv-1")
++        )
++        assertEquals(listOf("cctv-2"), state.channels().map { it.id })
++        assertEquals(listOf("cctv-1"), state.hiddenChannelList().map { it.id })
++        val decoded = CatalogStore.decode(CatalogStore.encode(state))
++        assertEquals(state, decoded)
++    }
+ }

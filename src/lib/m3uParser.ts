@@ -451,17 +451,20 @@ export function parseImport(text: string, sourceUrl = '', explicitName = ''): Pa
   throw new Error('不是有效的直播源订阅（支持 M3U / M3U8、TXT 频道表、JSON 或单频道直连流）');
 }
 
-/** Build ordered unblocked channels respecting per-subscription blockedGroups. */
+/** Build ordered unblocked channels respecting per-subscription blockedGroups and hiddenChannels. */
 export function buildAvailableChannels(
   entries: Entry[],
-  subscriptions: Subscription[]
+  subscriptions: Subscription[],
+  hiddenChannels: string[] = []
 ): Channel[] {
+  const hiddenSet = new Set(hiddenChannels);
   const blockedBySub = new Map<string, Set<string>>();
   for (const sub of subscriptions) {
     blockedBySub.set(sub.id, new Set(sub.blockedGroups || []));
   }
 
   const visibleEntries = entries.filter((entry) => {
+    if (hiddenSet.has(entry.channelId)) return false;
     const blocked = blockedBySub.get(entry.subscriptionId);
     return !blocked || !blocked.has(entry.group);
   });
@@ -503,6 +506,42 @@ export function buildAvailableChannels(
     if (cctvB) return 1;
     return 0;
   });
+}
+
+/** Resolve hidden channel IDs into displayable Channel records for restoration UI. */
+export function buildHiddenChannels(entries: Entry[], hiddenChannels: string[]): Channel[] {
+  if (hiddenChannels.length === 0) return [];
+  const hiddenSet = new Set(hiddenChannels);
+  const grouped = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    if (!hiddenSet.has(entry.channelId)) continue;
+    const list = grouped.get(entry.channelId);
+    if (list) list.push(entry);
+    else grouped.set(entry.channelId, [entry]);
+  }
+
+  const out: Channel[] = [];
+  for (const id of hiddenChannels) {
+    const list = grouped.get(id);
+    if (list && list.length > 0) {
+      out.push({
+        id,
+        name: list[0].name,
+        group: list[0].group,
+        sources: list,
+        logoUrl: list.find((i) => i.logoUrl)?.logoUrl || '',
+      });
+    } else {
+      out.push({
+        id,
+        name: id.replace(/^id:|^name:/, ''),
+        group: '已隐藏',
+        sources: [],
+        logoUrl: '',
+      });
+    }
+  }
+  return out;
 }
 
 /** Summarize all groups present in a given subscription alongside blocked status. */

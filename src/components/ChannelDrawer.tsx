@@ -3,10 +3,10 @@ import {
   Activity,
   ChevronRight,
   Code2,
+  EyeOff,
   FolderOpen,
   FolderLock,
   Link2,
-  Maximize2,
   RefreshCw,
   Search,
   Settings,
@@ -31,6 +31,7 @@ interface ChannelDrawerProps {
   open: boolean;
   mode: 'channels' | 'inspector' | 'settings';
   channels: Channel[];
+  hiddenChannelCount: number;
   subscriptions: Subscription[];
   favorites: string[];
   currentChannel: Channel | null;
@@ -45,6 +46,7 @@ interface ChannelDrawerProps {
   onPlayChannel: (channel: Channel) => void;
   onInspectChannel: (channel: Channel) => void;
   onToggleFavorite: (channelId: string) => void;
+  onHideChannel: (channel: Channel) => void;
   onSelectRoute: (channel: Channel, source: Entry) => void;
   onReconnectChannel: (channel: Channel) => void;
   onProbeChannel: (channel: Channel) => void;
@@ -52,6 +54,7 @@ interface ChannelDrawerProps {
   onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
   onOpenImport: (tab: 'url' | 'file') => void;
   onOpenSubscriptions: () => void;
+  onOpenHiddenChannels: () => void;
   onOpenAndroidPatch: () => void;
   onRefreshAll: () => void;
   onClose: () => void;
@@ -61,6 +64,7 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
   open,
   mode,
   channels,
+  hiddenChannelCount,
   subscriptions,
   favorites,
   currentChannel,
@@ -75,6 +79,7 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
   onPlayChannel,
   onInspectChannel,
   onToggleFavorite,
+  onHideChannel,
   onSelectRoute,
   onReconnectChannel,
   onProbeChannel,
@@ -82,6 +87,7 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
   onUpdatePrefs,
   onOpenImport,
   onOpenSubscriptions,
+  onOpenHiddenChannels,
   onOpenAndroidPatch,
   onRefreshAll,
   onClose,
@@ -322,14 +328,14 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => onInspectChannel(ch)}
-                          title="线路与画面比例"
+                          title="线路与收藏"
                           className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition-colors shrink-0 cursor-pointer ${
                             isPlaying
                               ? 'bg-[#0A0D13]/10 text-[#0A0D13] hover:bg-[#0A0D13]/20'
                               : 'bg-white/[0.06] text-[#E4EBF6]/75 hover:bg-white/[0.14] hover:text-white'
                           }`}
                         >
-                          <span>线路 / 比例</span>
+                          <span>线路 / 收藏</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -339,65 +345,44 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
               </div>
             )}
 
-            {/* MODE 2: CHANNEL INSPECTOR (Routes + Aspect Ratio) */}
+            {/* MODE 2: CHANNEL INSPECTOR (Routes, Favorites & Hide Channel) */}
             {mode === 'inspector' && activeInspector && (
               <div className="space-y-4">
-                {/* Quick Aspect Ratio Selector right inside Channel Inspector */}
-                <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Maximize2 className="w-4 h-4 text-[#3EC482]" />
-                      <span className="text-[0.92em] font-medium text-[#F6F8FC]">画面比例</span>
-                    </div>
-                    <span className="text-xs text-[#E4EBF6]/60">
-                      {ASPECT_RATIO_OPTIONS.find((a) => a.id === prefs.aspectRatio)?.label}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {ASPECT_RATIO_OPTIONS.map((opt) => {
-                      const active = prefs.aspectRatio === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onUpdatePrefs({ aspectRatio: opt.id })}
-                          className={`py-2 px-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#F3F6FB] text-[#0A0D13] font-semibold'
-                              : 'bg-white/[0.05] text-[#E4EBF6]/75 hover:bg-white/[0.11]'
-                          }`}
-                        >
-                          {opt.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Quick actions: Favorite & Reconnect */}
-                <div className="grid grid-cols-2 gap-2">
+                {/* Quick actions: Favorite, Reconnect & Hide */}
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => onToggleFavorite(activeInspector.id)}
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#F6F8FC] transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#F6F8FC] transition-colors cursor-pointer"
                   >
                     <Star
-                      className={`w-4 h-4 ${
+                      className={`w-4 h-4 shrink-0 ${
                         favSet.has(activeInspector.id)
                           ? 'text-[#3EC482] fill-current'
                           : 'text-[#E4EBF6]/70'
                       }`}
                     />
-                    {favSet.has(activeInspector.id) ? '已收藏频道' : '收藏此频道'}
+                    <span className="truncate">
+                      {favSet.has(activeInspector.id) ? '已收藏' : '收藏频道'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onReconnectChannel(activeInspector)}
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#F6F8FC] transition-colors cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-[#F6F8FC] transition-colors cursor-pointer"
                   >
-                    <RefreshCw className="w-4 h-4 text-[#E4EBF6]/70" />
-                    重新连接拉流
+                    <RefreshCw className="w-4 h-4 shrink-0 text-[#E4EBF6]/70" />
+                    <span className="truncate">重连拉流</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onHideChannel(activeInspector)}
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-white/[0.05] hover:bg-[#F27474]/15 text-xs font-medium text-[#F6F8FC] hover:text-[#F27474] transition-colors cursor-pointer"
+                  >
+                    <EyeOff className="w-4 h-4 shrink-0 text-[#E4EBF6]/70" />
+                    <span className="truncate">隐藏此频道</span>
                   </button>
                 </div>
 
@@ -578,6 +563,25 @@ export const ChannelDrawer: React.FC<ChannelDrawerProps> = ({
                         <div className="text-sm font-medium text-[#F6F8FC]">管理已保存订阅与屏蔽分组</div>
                         <div className="text-xs text-[#E4EBF6]/55 tabular-nums">
                           共 {subscriptions.length} 个订阅 · 已屏蔽 {totalBlockedGroups} 个分组 · {channels.length} 个可见频道
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#E4EBF6]/45 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenHiddenChannels}
+                    className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] transition-colors text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <EyeOff className="w-4 h-4 text-[#E4EBF6]/70 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#F6F8FC]">已隐藏频道</div>
+                        <div className="text-xs text-[#E4EBF6]/55 tabular-nums">
+                          {hiddenChannelCount === 0
+                            ? '暂无单独隐藏的频道'
+                            : `已隐藏 ${hiddenChannelCount} 个频道 · 点击恢复显示`}
                         </div>
                       </div>
                     </div>

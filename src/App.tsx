@@ -16,6 +16,8 @@ import { ChannelDrawer } from './components/ChannelDrawer';
 import { ImportSourceModal } from './components/ImportSourceModal';
 import { SubscriptionManagerModal } from './components/SubscriptionManagerModal';
 import {
+  clearHiddenChannelsInState,
+  hideChannelInState,
   loadCatalogState,
   loadPreferences,
   removeSubscriptionInState,
@@ -23,11 +25,12 @@ import {
   savePreferences,
   setBlockedGroupsInState,
   toggleFavoriteInState,
+  unhideChannelInState,
   updateSourceStatInState,
   upsertSubscriptionInState,
 } from './lib/catalogStore';
 import { DEMO_EPG_MAP, DEMO_M3U_CONTENT, DEMO_PLAYLIST_NAME, DEMO_PLAYLIST_URL } from './lib/demoPlaylists';
-import { buildAvailableChannels, parseImport } from './lib/m3uParser';
+import { buildAvailableChannels, buildHiddenChannels, parseImport } from './lib/m3uParser';
 import {
   ASPECT_RATIO_OPTIONS,
   type AppPreferences,
@@ -61,7 +64,7 @@ export default function App() {
   const [probingUrls, setProbingUrls] = useState<Record<string, boolean>>({});
 
   const [importModalTab, setImportModalTab] = useState<'url' | 'file' | null>(null);
-  const [subsModalOpen, setSubsModalOpen] = useState<boolean>(false);
+  const [subsModalTab, setSubsModalTab] = useState<'subscriptions' | 'hidden' | null>(null);
   const [patchModalOpen, setPatchModalOpen] = useState<boolean>(false);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -88,8 +91,13 @@ export default function App() {
   }, [prefs]);
 
   const availableChannels = useMemo(
-    () => buildAvailableChannels(catalog.entries, catalog.subscriptions),
-    [catalog.entries, catalog.subscriptions]
+    () => buildAvailableChannels(catalog.entries, catalog.subscriptions, catalog.hiddenChannels),
+    [catalog.entries, catalog.subscriptions, catalog.hiddenChannels]
+  );
+
+  const hiddenChannelsList = useMemo(
+    () => buildHiddenChannels(catalog.entries, catalog.hiddenChannels),
+    [catalog.entries, catalog.hiddenChannels]
   );
 
   // Ensure selectedGroup remains valid when groups are blocked/unblocked
@@ -185,10 +193,10 @@ export default function App() {
         return;
       }
 
-      if (importModalTab || subsModalOpen || patchModalOpen) {
+      if (importModalTab || subsModalTab || patchModalOpen) {
         if (e.key === 'Escape') {
           setImportModalTab(null);
-          setSubsModalOpen(false);
+          setSubsModalTab(null);
           setPatchModalOpen(false);
         }
         return;
@@ -240,7 +248,7 @@ export default function App() {
   }, [
     drawerOpen,
     importModalTab,
-    subsModalOpen,
+    subsModalTab,
     patchModalOpen,
     currentChannel,
     cycleAspectRatio,
@@ -265,7 +273,11 @@ export default function App() {
 
     setCatalog((prev) => {
       const next = upsertSubscriptionInState(prev, sub, payload.parsed);
-      const nextChannels = buildAvailableChannels(next.entries, next.subscriptions);
+      const nextChannels = buildAvailableChannels(
+        next.entries,
+        next.subscriptions,
+        next.hiddenChannels
+      );
       if (nextChannels.length > 0 && !nextChannels.some((c) => c.id === next.lastChannel)) {
         next.lastChannel = nextChannels[0].id;
         setCurrentChannelId(nextChannels[0].id);
@@ -306,6 +318,22 @@ export default function App() {
   const handleDeleteSubscription = (subscriptionId: string) => {
     setCatalog((prev) => removeSubscriptionInState(prev, subscriptionId));
     showToast('已删除订阅源');
+  };
+
+  const handleHideChannel = (channel: Channel) => {
+    setCatalog((prev) => hideChannelInState(prev, channel.id));
+    setDrawerMode('channels');
+    showToast(`已隐藏「${channel.name}」，可在设置 → 已隐藏频道恢复`);
+  };
+
+  const handleUnhideChannel = (channelId: string) => {
+    setCatalog((prev) => unhideChannelInState(prev, channelId));
+    showToast('已恢复频道显示');
+  };
+
+  const handleClearHiddenChannels = () => {
+    setCatalog((prev) => clearHiddenChannelsInState(prev));
+    showToast('已恢复全部隐藏频道');
   };
 
   const handleRefreshSubscription = async (sub: Subscription) => {
@@ -423,8 +451,8 @@ export default function App() {
               </h1>
               <p className="text-sm text-[#E4EBF6]/65 leading-relaxed">
                 {catalog.subscriptions.length > 0
-                  ? '当前订阅的所有分组均已被屏蔽，请调整屏蔽分组或导入新源。'
-                  : '纯本地播放器 · 支持 M3U / TXT 订阅导入、按订阅源屏蔽分组与实时画面比例调节。'}
+                  ? '当前订阅的所有分组已被屏蔽或频道已全部隐藏，请调整设置或导入新源。'
+                  : '纯本地播放器 · 支持 M3U / TXT 订阅导入、按订阅源屏蔽分组、单频道隐藏与实时画面比例调节。'}
               </p>
             </div>
 
@@ -441,11 +469,17 @@ export default function App() {
               {catalog.subscriptions.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setSubsModalOpen(true)}
+                  onClick={() =>
+                    setSubsModalTab(
+                      hiddenChannelsList.length > 0 && totalBlockedCount === 0
+                        ? 'hidden'
+                        : 'subscriptions'
+                    )
+                  }
                   className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-white/15 bg-white/[0.05] text-[#F6F8FC] text-sm font-medium hover:bg-white/[0.1] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <FolderLock className="w-4 h-4 text-[#3EC482]" />
-                  管理屏蔽分组
+                  管理屏蔽与隐藏
                 </button>
               ) : (
                 <button
@@ -519,7 +553,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setSubsModalOpen(true)}
+                onClick={() => setSubsModalTab('subscriptions')}
                 className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-white/12 bg-[#0B0F17]/80 backdrop-blur-xl text-xs font-medium text-[#F6F8FC] hover:bg-[#F3F6FB] hover:text-[#0A0D13] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <FolderLock className="w-3.5 h-3.5" />
@@ -595,6 +629,7 @@ export default function App() {
         open={drawerOpen}
         mode={drawerMode}
         channels={availableChannels}
+        hiddenChannelCount={hiddenChannelsList.length}
         subscriptions={catalog.subscriptions}
         favorites={catalog.favorites}
         currentChannel={currentChannel}
@@ -612,6 +647,7 @@ export default function App() {
           setDrawerMode('inspector');
         }}
         onToggleFavorite={(id) => setCatalog((prev) => toggleFavoriteInState(prev, id))}
+        onHideChannel={handleHideChannel}
         onSelectRoute={(ch, src) => {
           setSelectedRouteByChannel((prev) => ({ ...prev, [ch.id]: src.url }));
           playChannel(ch);
@@ -625,7 +661,8 @@ export default function App() {
         onProbeGroup={(list) => probeUrls(list.flatMap((c) => c.sources))}
         onUpdatePrefs={handleUpdatePrefs}
         onOpenImport={(tab) => setImportModalTab(tab)}
-        onOpenSubscriptions={() => setSubsModalOpen(true)}
+        onOpenSubscriptions={() => setSubsModalTab('subscriptions')}
+        onOpenHiddenChannels={() => setSubsModalTab('hidden')}
         onOpenAndroidPatch={() => setPatchModalOpen(true)}
         onRefreshAll={handleRefreshAll}
         onClose={() => setDrawerOpen(false)}
@@ -640,15 +677,20 @@ export default function App() {
         />
       )}
 
-      {subsModalOpen && (
+      {subsModalTab && (
         <SubscriptionManagerModal
+          key={subsModalTab}
+          initialTab={subsModalTab}
           subscriptions={catalog.subscriptions}
           entries={catalog.entries}
+          hiddenChannels={hiddenChannelsList}
           customEpgUrl={catalog.customEpgUrl}
-          onClose={() => setSubsModalOpen(false)}
+          onClose={() => setSubsModalTab(null)}
           onUpdateBlockedGroups={handleUpdateBlockedGroups}
           onDeleteSubscription={handleDeleteSubscription}
           onRefreshSubscription={handleRefreshSubscription}
+          onUnhideChannel={handleUnhideChannel}
+          onClearHiddenChannels={handleClearHiddenChannels}
           onSaveEpgUrl={(url) => setCatalog((prev) => ({ ...prev, customEpgUrl: url }))}
           onOpenImport={() => setImportModalTab('url')}
         />

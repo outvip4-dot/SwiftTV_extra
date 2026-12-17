@@ -113,6 +113,7 @@ export interface CatalogState {
   entries: Entry[];
   subscriptions: Subscription[];
   favorites: string[];
+  hiddenChannels: string[];
   lastChannel: string;
   stats: Record<string, SourceStat>;
   customEpgUrl: string;

@@ -1,31 +1,40 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, EyeOff, FolderLock, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Eye, EyeOff, FolderLock, Plus, RefreshCw, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { summarizeSubscriptionGroups } from '../lib/m3uParser';
-import type { Entry, Subscription } from '../types/swifttv';
+import type { Channel, Entry, Subscription } from '../types/swifttv';
 
 interface SubscriptionManagerModalProps {
+  initialTab?: 'subscriptions' | 'hidden';
   subscriptions: Subscription[];
   entries: Entry[];
+  hiddenChannels: Channel[];
   customEpgUrl: string;
   onClose: () => void;
   onUpdateBlockedGroups: (subscriptionId: string, blockedGroups: string[]) => void;
   onDeleteSubscription: (subscriptionId: string) => void;
   onRefreshSubscription: (subscription: Subscription) => Promise<void>;
+  onUnhideChannel: (channelId: string) => void;
+  onClearHiddenChannels: () => void;
   onSaveEpgUrl: (url: string) => void;
   onOpenImport: () => void;
 }
 
 export const SubscriptionManagerModal: React.FC<SubscriptionManagerModalProps> = ({
+  initialTab = 'subscriptions',
   subscriptions,
   entries,
+  hiddenChannels,
   customEpgUrl,
   onClose,
   onUpdateBlockedGroups,
   onDeleteSubscription,
   onRefreshSubscription,
+  onUnhideChannel,
+  onClearHiddenChannels,
   onSaveEpgUrl,
   onOpenImport,
 }) => {
+  const [activeTab, setActiveTab] = useState<'subscriptions' | 'hidden'>(initialTab);
   const [selectedSubId, setSelectedSubId] = useState<string>(subscriptions[0]?.id || '');
   const [groupFilterText, setGroupFilterText] = useState('');
   const [epgInput, setEpgInput] = useState(customEpgUrl);
@@ -78,11 +87,38 @@ export const SubscriptionManagerModal: React.FC<SubscriptionManagerModalProps> =
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
-          <div>
-            <p className="text-xs text-[#E4EBF6]/55">频道源与维护 · 屏蔽分组管理</p>
-            <h2 className="text-lg font-semibold text-[#F6F8FC] mt-0.5">
-              已保存订阅与分组屏蔽设置
-            </h2>
+          <div className="flex items-center gap-5 min-w-0">
+            <div>
+              <p className="text-xs text-[#E4EBF6]/55">频道源与维护 · 屏蔽与隐藏管理</p>
+              <h2 className="text-lg font-semibold text-[#F6F8FC] mt-0.5">
+                {activeTab === 'subscriptions' ? '已保存订阅与分组屏蔽设置' : '已隐藏单个频道'}
+              </h2>
+            </div>
+
+            <div className="flex items-center p-1 rounded-xl bg-white/[0.06] border border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('subscriptions')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  activeTab === 'subscriptions'
+                    ? 'bg-[#F3F6FB] text-[#0A0D13] font-semibold'
+                    : 'text-[#E4EBF6]/75 hover:text-white'
+                }`}
+              >
+                分组屏蔽 ({subscriptions.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('hidden')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  activeTab === 'hidden'
+                    ? 'bg-[#F3F6FB] text-[#0A0D13] font-semibold'
+                    : 'text-[#E4EBF6]/75 hover:text-white'
+                }`}
+              >
+                已隐藏频道 ({hiddenChannels.length})
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -108,7 +144,60 @@ export const SubscriptionManagerModal: React.FC<SubscriptionManagerModalProps> =
           </div>
         </div>
 
-        {/* Main Split */}
+        {/* Body */}
+        {activeTab === 'hidden' ? (
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="px-6 py-3.5 border-b border-white/10 flex items-center justify-between gap-3">
+              <p className="text-xs text-[#E4EBF6]/65">
+                在频道「线路与收藏」中点击「隐藏此频道」后，对应频道会从列表移除并保存在此处。
+              </p>
+              {hiddenChannels.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearHiddenChannels}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.06] hover:bg-white/15 text-xs font-medium text-[#F6F8FC] whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-[#3EC482]" />
+                  恢复全部 ({hiddenChannels.length})
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto crystal-scroll p-6">
+              {hiddenChannels.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center text-[#E4EBF6]/55 space-y-2 py-16">
+                  <EyeOff className="w-8 h-8 opacity-45" />
+                  <p className="text-sm">当前没有单独隐藏的频道</p>
+                  <p className="text-xs text-[#E4EBF6]/40">
+                    在频道列表点击右侧「线路 / 收藏」或播放时按 → 键即可隐藏单个频道
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {hiddenChannels.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-[#F6F8FC] truncate">{ch.name}</div>
+                        <div className="text-xs text-[#E4EBF6]/50 mt-0.5 truncate">{ch.group}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onUnhideChannel(ch.id)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F3F6FB] text-[#0A0D13] text-xs font-semibold hover:bg-white transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        恢复显示
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="flex-1 min-h-0 grid grid-cols-12">
           {/* Left: Subscriptions List */}
           <div className="col-span-5 border-r border-white/10 flex flex-col min-h-0 bg-black/20">
@@ -343,6 +432,7 @@ export const SubscriptionManagerModal: React.FC<SubscriptionManagerModalProps> =
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

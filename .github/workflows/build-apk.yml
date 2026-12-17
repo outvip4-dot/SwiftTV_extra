@@ -46,11 +46,27 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" || true
 
+      - name: Setup Persistent Debug Keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "${{ secrets.SWIFTTV_DEBUG_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.SWIFTTV_DEBUG_KEYSTORE_BASE64 }}" | base64 -d > "$HOME/.android/debug.keystore"
+          else
+            cp -f "$GITHUB_WORKSPACE/android-export/swifttv-debug.keystore" "$HOME/.android/debug.keystore"
+          fi
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+
       - name: Build Standard and Lite APKs
         working-directory: swifttv-android
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug --no-daemon --stacktrace
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="0.3.1-r${GITHUB_RUN_NUMBER}"
+          echo "Building SwiftTV ${VERSION_NAME} (versionCode=${VERSION_CODE})..."
+          ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug \
+            -Pswifttv.versionCode="${VERSION_CODE}" \
+            -Pswifttv.versionName="${VERSION_NAME}" \
+            --no-daemon --stacktrace
 
       - name: Organize APK Files
         if: success()
@@ -72,7 +88,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SwiftTV-Standard-v0.3.0-debug
+          name: SwiftTV-Standard-v0.3.1-debug
           path: swifttv-android/app/build/outputs/apk/standard/debug/*.apk
           retention-days: 30
 
@@ -80,7 +96,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: SwiftTV-Lite-v0.3.0-debug
+          name: SwiftTV-Lite-v0.3.1-debug
           path: swifttv-android/app/build/outputs/apk/lite/debug/*.apk
           retention-days: 30
 
@@ -91,9 +107,11 @@ jobs:
           tag_name: latest
           name: SwiftTV Extra 最新 APK 安装包
           body: |
-            ### 📺 SwiftTV Extra - Android TV 安装包
-            - **SwiftTV-Standard-Debug.apk**: 适用于 Android 6.0+（支持画面比例切换与订阅屏蔽）
-            - **SwiftTV-Lite-Debug.apk**: 适用于 Android 4.4~5.1 老旧电视盒子
+            ### 📺 SwiftTV Extra - Android TV 安装包（固定签名 · 支持直接覆盖更新）
+            - **SwiftTV-Standard-Debug.apk**: 适用于 Android 6.0+（支持隐藏单个频道、订阅屏蔽、画面比例切换与跨设备兼容播放）
+            - **SwiftTV-Lite-Debug.apk**: 适用于 Android 4.4~5.1 老旧电视盒子及高兼容需求手机/电视
+
+            > 提示：本版本起已启用固定签名密钥与递增版本号（`versionCode = 100 + build`），后续版本均可直接覆盖更新而不冲突（若此前安装过早期随机签名的版本，需先卸载旧版一次）。
           draft: false
           prerelease: false
           files: |
@@ -107,11 +125,11 @@ jobs:
         run: |
           echo "## 📺 SwiftTV Extra - Android TV APK 构建完成" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📦 构建产物说明：" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 构建产物说明（versionCode: $((100 + GITHUB_RUN_NUMBER))）：" >> $GITHUB_STEP_SUMMARY
           echo "- **SwiftTV-Standard-Debug.apk**：" >> $GITHUB_STEP_SUMMARY
-          echo "  - 适用于 **Android 6.0 及以上** 的智能电视、电视盒子与投影仪" >> $GITHUB_STEP_SUMMARY
-          echo "  - 包含原生 ExoPlayer 播放内核、硬解加速、订阅屏蔽分组与画面比例（16:9 / 4:3 / 21:9 / 铺满 / 拉伸 / 适应）切换" >> $GITHUB_STEP_SUMMARY
+          echo "  - 适用于 **Android 6.0 及以上** 的智能电视、电视盒子与手机" >> $GITHUB_STEP_SUMMARY
+          echo "  - 支持订阅分组屏蔽、单频道隐藏与恢复、设置中画面比例切换、FFmpeg 音频软解" >> $GITHUB_STEP_SUMMARY
           echo "- **SwiftTV-Lite-Debug.apk**：" >> $GITHUB_STEP_SUMMARY
-          echo "  - 适用于 **老旧电视盒子（Android 4.4 ~ 5.1）**，轻量兼容版" >> $GITHUB_STEP_SUMMARY
+          echo "  - 适用于 **老旧电视盒子（Android 4.4 ~ 5.1）** 及需要轻量兼容模式的设备" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "👉 **请在页面上方的 Artifacts 或 Releases 区域点击下载对应的 APK 安装包！**" >> $GITHUB_STEP_SUMMARY

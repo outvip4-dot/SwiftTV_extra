@@ -257,51 +257,60 @@ data class CatalogState(
   },
   {
     path: 'app/src/main/java/app/swifttv/player/CinemaRibbonView.kt',
-    title: 'CinemaRibbonView.kt — 设置面板与频道详情页添加画面比例调节',
-    feature: 'aspect_ratio',
+    title: 'CinemaRibbonView.kt — 设置面板画面比例与频道详情单台隐藏',
+    feature: 'both',
     summary:
-      '在 SettingsModel / SettingsActions 与 InspectorModel / InspectorActions 中新增画面比例字段和回调，在「播放与解码」设置区及右键频道详情中均可直接切换比例。',
+      '在设置面板「播放与解码」提供画面比例调节，并在「频道源与维护」提供「已隐藏频道」恢复入口；在右键「线路与收藏」子菜单中移除冗余画面比例按钮并新增「隐藏此频道」功能。',
     diff: `--- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-@@ -66,6 +66,7 @@ class CinemaRibbonView(
+@@ -66,6 +66,8 @@ class CinemaRibbonView(
          val currentGroup: String = "全部",
          val routingLabel: String = "自动",
          val switchDirectionLabel: String = "自然",
 +        val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
++        val hiddenChannelCount: Int = 0,
          val startupLabel: String = "关闭",
-@@ -85,6 +86,7 @@ class CinemaRibbonView(
+@@ -85,6 +87,8 @@ class CinemaRibbonView(
          fun onCycleRouting(): String
          fun onCycleSwitchDirection(): String
 +        fun onCycleAspectRatio(): AspectRatioMode
++        fun onOpenHiddenChannels()
          fun onOpenStartupSettings()
-@@ -810,6 +812,10 @@ class CinemaRibbonView(
+@@ -818,6 +822,10 @@ class CinemaRibbonView(
          // 3. Playback & Hardware
          addSettingsSectionLabel("播放与解码")
-+        addSettingsRow(settingsSegmentRow(TvGlyph.CONTRAST, "画面比例", "适应屏幕 / 铺满裁剪 / 16:9 / 4:3 / 21:9", m.aspectRatioMode.title, focusKey = "aspect_ratio") {
++        addSettingsRow(settingsSegmentRow(TvGlyph.CONTRAST, "画面比例", "适应屏幕 / 铺满裁剪 / 拉伸 / 16:9 / 4:3 / 21:9", m.aspectRatioMode.title, focusKey = "aspect_ratio") {
 +            settingsActions.onCycleAspectRatio().title
 +        }, backOnLeft = false)
-         addSettingsRow(settingsSegmentRow(TvGlyph.ROUTE, "优先路由策略", "IPv4 / IPv6 与并发择优", m.routingLabel, focusKey = "routing") {`,
-    fullSnippet: `// 在「播放与解码」与频道详情面板（Inspector）同步挂载画面比例切换行：
+@@ -985,6 +993,14 @@ class CinemaRibbonView(
++        val hideRow = settingsActionRow(
++            TvGlyph.SWEEP,
++            "隐藏此频道",
++            "从频道列表中隐藏，可在设置中恢复显示",
++            focusKey = "hide"
++        ) { _, _ -> inspectorActions.onHideChannel(model.channel) }
++        attachInspectorBackToChannelsOnLeft(hideRow)
++        inspectorContent.addView(hideRow)`,
+    fullSnippet: `// 1. 设置「播放与解码」中的画面比例开关：
 addSettingsRow(settingsSegmentRow(
     TvGlyph.CONTRAST,
     "画面比例",
-    "切换当前播放器显示比例与缩放方式",
+    "适应屏幕 / 铺满裁剪 / 拉伸 / 16:9 / 4:3 / 21:9",
     m.aspectRatioMode.title,
     focusKey = "aspect_ratio"
 ) {
     settingsActions.onCycleAspectRatio().title
 }, backOnLeft = false)
 
-// 在 renderInspectorPane() 中添加就地画面比例切换：
-val aspectRow = settingsSegmentRow(
-    TvGlyph.CONTRAST,
-    "画面比例",
-    "不退出当前播放，直接切换画面缩放与比例",
-    inspectorActions.currentAspectRatio().title,
-    focusKey = "inspector_aspect"
-) {
-    inspectorActions.onCycleAspectRatio().title
-}`,
+// 2. 频道「线路与收藏」子菜单中的隐藏单个频道按钮：
+val hideRow = settingsActionRow(
+    TvGlyph.SWEEP,
+    "隐藏此频道",
+    "从频道列表中隐藏，可在设置中恢复显示",
+    focusKey = "hide",
+    focusMap = inspectorFocusViews,
+    onFocusedKey = { lastInspectorFocusKey = it }
+) { _, _ -> inspectorActions.onHideChannel(model.channel) }`,
   },
   {
     path: 'app/src/main/java/app/swifttv/player/MainActivity.kt',
