@@ -292,7 +292,7 @@ index ad83427..e410dc2 100644
                      consumers.forEach { it.get()?.takeIf(View::isShown)?.invalidate() }
                  }
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-index 151d7a0..64d0720 100644
+index 151d7a0..2d7ac92 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 @@ -64,9 +64,11 @@ class CinemaRibbonView(
@@ -349,7 +349,73 @@ index 151d7a0..64d0720 100644
          override fun onTunePrevious(previous: Channel) {}
          override fun onSelectRoute(channel: Channel, source: Entry) {}
          override fun onProbeChannel(channel: Channel) {}
-@@ -442,6 +450,9 @@ class CinemaRibbonView(
+@@ -194,8 +202,8 @@ class CinemaRibbonView(
+     }
+     private val catScroll = ScrollView(context).apply {
+         isVerticalScrollBarEnabled = false
+-        isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-        if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(18))
++        // Disable DST_OUT fading edge inside custom-drawn FrostedContainer to prevent dark edge blocks
++        isVerticalFadingEdgeEnabled = false
+         overScrollMode = OVER_SCROLL_NEVER
+         isFocusable = false
+         clipToPadding = true
+@@ -262,16 +270,15 @@ class CinemaRibbonView(
+     val channelGallery = RecyclerView(context).apply {
+         id = View.generateViewId()
+         layoutManager = layoutMgr
+-        // Clip to gallery bounds with soft vertical fading edges so scrolled rows melt cleanly
++        // Clip strictly to padded bounds without DST_OUT fading edge so bottom rows never bleed or show dark blocks
+         clipChildren = true
+-        clipToPadding = false
+-        isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-        if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(18))
++        clipToPadding = true
++        isVerticalFadingEdgeEnabled = false
+         isFocusable = true
+         descendantFocusability = FOCUS_AFTER_DESCENDANTS
+         overScrollMode = OVER_SCROLL_NEVER
+         itemAnimator = null
+-        setPadding(dp(10), dp(8), dp(10), dp(8))
++        setPadding(dp(10), dp(8), dp(10), dp(12))
+         contentDescription = "左侧双栏频道列表"
+     }
+ 
+@@ -297,8 +304,7 @@ class CinemaRibbonView(
+     }
+     private val settingsScroll = AnchoredScrollView().apply {
+         isVerticalScrollBarEnabled = false
+-        isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-        if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(18))
++        isVerticalFadingEdgeEnabled = false
+         overScrollMode = OVER_SCROLL_NEVER
+         isFocusable = false
+         clipChildren = true
+@@ -315,8 +321,7 @@ class CinemaRibbonView(
+     }
+     private val inspectorScroll = AnchoredScrollView().apply {
+         isVerticalScrollBarEnabled = false
+-        isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-        if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(18))
++        isVerticalFadingEdgeEnabled = false
+         overScrollMode = OVER_SCROLL_NEVER
+         isFocusable = false
+         clipChildren = true
+@@ -358,12 +363,11 @@ class CinemaRibbonView(
+     private val footerBar = LinearLayout(context).apply {
+         orientation = LinearLayout.HORIZONTAL
+         gravity = Gravity.CENTER_VERTICAL
+-        setPadding(dp(16), dp(9), dp(16), dp(10))
++        setPadding(dp(16), dp(10), dp(16), dp(11))
+     }
+ 
+     private val drawerShell = FrostedContainer(context, blurEngine, cornerRadiusDp = 24f, veilAlpha = 80).apply {
+         orientation = LinearLayout.VERTICAL
+-        if (!BuildConfig.IS_LITE && Build.VERSION.SDK_INT >= 21) elevation = dp(14).toFloat()
+         clipChildren = true
+         clipToPadding = true
+         addView(columnsRow, LinearLayout.LayoutParams(-1, 0, 1f))
+@@ -442,6 +446,9 @@ class CinemaRibbonView(
                  inspectorActions.buildModel(currentInspected)?.let { renderInspectorPane(it) }
              } else {
                  showGroup()
@@ -359,7 +425,19 @@ index 151d7a0..64d0720 100644
              }
          } else if (settingsMode) {
              renderSettingsPane()
-@@ -809,6 +820,9 @@ class CinemaRibbonView(
+@@ -682,9 +689,10 @@ class CinemaRibbonView(
+                 setTextColor(TvStyle.muted)
+                 includeFontPadding = false
+                 maxLines = 1
++                ellipsize = TextUtils.TruncateAt.END
+             }, LinearLayout.LayoutParams(-2, -2).apply {
+                 leftMargin = dp(5)
+-                if (idx < pairs.lastIndex) rightMargin = dp(14)
++                if (idx < pairs.lastIndex) rightMargin = dp(12)
+             })
+         }
+     }
+@@ -809,6 +817,9 @@ class CinemaRibbonView(
  
          // 3. Playback & Hardware
          addSettingsSectionLabel("播放与解码")
@@ -369,7 +447,7 @@ index 151d7a0..64d0720 100644
          addSettingsRow(settingsSegmentRow(TvGlyph.ROUTE, "优先路由策略", "IPv4 / IPv6 与并发择优", m.routingLabel, focusKey = "routing") {
              settingsActions.onCycleRouting()
          }, backOnLeft = false)
-@@ -845,6 +859,12 @@ class CinemaRibbonView(
+@@ -845,6 +856,12 @@ class CinemaRibbonView(
              "共 ${m.subscriptionCount} 个源 · ${m.totalChannels} 个频道",
              focusKey = "subs"
          ) { _, _ -> settingsActions.onOpenSubscriptions() })
@@ -382,7 +460,7 @@ index 151d7a0..64d0720 100644
          addSettingsRow(settingsActionRow(
              TvGlyph.GUIDE,
              "XMLTV 节目单地址",
-@@ -970,6 +990,17 @@ class CinemaRibbonView(
+@@ -970,6 +987,17 @@ class CinemaRibbonView(
          attachInspectorBackToChannelsOnLeft(reconnectRow)
          inspectorContent.addView(reconnectRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
  
@@ -400,7 +478,7 @@ index 151d7a0..64d0720 100644
          model.previousChannel?.let { prev ->
              val prevRow = settingsActionRow(
                  TvGlyph.PLAYBACK,
-@@ -1270,6 +1301,8 @@ class CinemaRibbonView(
+@@ -1270,6 +1298,8 @@ class CinemaRibbonView(
          subtitle: String,
          initialValue: String,
          focusKey: String? = null,
@@ -409,7 +487,7 @@ index 151d7a0..64d0720 100644
          onCycle: () -> String
      ): LinearLayout {
          val pill = TextView(context).apply {
-@@ -1287,6 +1320,8 @@ class CinemaRibbonView(
+@@ -1287,6 +1317,8 @@ class CinemaRibbonView(
              subtitle = subtitle,
              trailing = pill,
              focusKey = focusKey,
@@ -559,10 +637,19 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..620aaf1 100644
+index ecfa375..3c3bf76 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
-@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -17,6 +17,8 @@ import android.view.KeyEvent
+ import android.view.LayoutInflater
+ import android.view.View
+ import android.view.ViewGroup
++import android.view.WindowInsets
++import android.view.WindowInsetsController
+ import android.view.WindowManager
+ import android.widget.Button
+ import android.widget.FrameLayout
+@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private var startupAutoRefreshAttempted = false
      private var pendingPushB64: String? = null
      private var startupSourceDialog: View? = null
@@ -570,7 +657,21 @@ index ecfa375..620aaf1 100644
  
      private val numberPad = ChannelNumberPad()
      private val commitNumberRunnable = Runnable { commitNumberSelection() }
-@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -129,7 +132,12 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         startupRejected = !StartupRuntime.acceptsEntry(this, intent)
+         if (startupRejected) { finish(); return }
+         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
++        if (Build.VERSION.SDK_INT >= 28) {
++            window.attributes = window.attributes.apply {
++                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
++            }
++        }
++        applyImmersiveUi()
+         store = CatalogStore(this)
+         codecProfile = HardwareCodecProbe.profile(this)
+         isolatedTestMode = BuildConfig.DEBUG && intent.getBooleanExtra("isolatedTestMode", false)
+@@ -137,6 +145,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          network = Network(cacheDir)
          artwork = ChannelLogos(this, network)
          epg = EpgRepository(this, network)
@@ -578,7 +679,25 @@ index ecfa375..620aaf1 100644
          blurEngine = CinemaBlurEngine(this)
  
          root = object : FrameLayout(this) {
-@@ -257,11 +259,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -181,9 +190,15 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             visibility = View.GONE
+             clipChildren = false
+             clipToPadding = false
+-            if (Build.VERSION.SDK_INT >= 20) {
++            if (Build.VERSION.SDK_INT >= 28) {
++                setOnApplyWindowInsetsListener { view, insets ->
++                    val cutout = insets.displayCutout
++                    view.setPadding(cutout?.safeInsetLeft ?: 0, 0, cutout?.safeInsetRight ?: 0, 0)
++                    insets
++                }
++            } else if (Build.VERSION.SDK_INT >= 20) {
+                 setOnApplyWindowInsetsListener { view, insets ->
+-                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
++                    view.setPadding(0, 0, 0, 0)
+                     insets
+                 }
+             }
+@@ -257,11 +272,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
          backgrounded = false
          if (controller == null) {
@@ -613,7 +732,46 @@ index ecfa375..620aaf1 100644
                  showPairing(export = overlayMode == "export", onboarding = start == null && overlayMode == "pair")
              } else if (start == null) {
                  showPairing(onboarding = true)
-@@ -304,6 +328,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -283,6 +320,38 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         blurEngine.syncState()
+     }
+ 
++    @Suppress("DEPRECATION")
++    private fun applyImmersiveUi() {
++        if (Build.VERSION.SDK_INT >= 21) {
++            window.statusBarColor = Color.TRANSPARENT
++            window.navigationBarColor = Color.TRANSPARENT
++        }
++        if (Build.VERSION.SDK_INT >= 29) {
++            window.isNavigationBarContrastEnforced = false
++        }
++        if (Build.VERSION.SDK_INT >= 30) {
++            window.setDecorFitsSystemWindows(false)
++            window.insetsController?.let { controller ->
++                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
++                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
++            }
++        } else {
++            window.decorView.systemUiVisibility = (
++                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
++                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
++                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
++                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
++                    or View.SYSTEM_UI_FLAG_FULLSCREEN
++                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
++            )
++        }
++    }
++
++    override fun onWindowFocusChanged(hasFocus: Boolean) {
++        super.onWindowFocusChanged(hasFocus)
++        if (hasFocus) applyImmersiveUi()
++    }
++
+     override fun onResume() {
+         super.onResume()
+         if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
+@@ -304,6 +373,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          backgrounded = true
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          startupSourceDialog = null
@@ -622,7 +780,7 @@ index ecfa375..620aaf1 100644
          blurEngine.stop()
          controller?.stopProbe(false)
          closeSession()
-@@ -312,14 +338,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -312,14 +383,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onDestroy() {
@@ -651,7 +809,18 @@ index ecfa375..620aaf1 100644
          super.onDestroy()
      }
  
-@@ -442,9 +475,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -405,6 +483,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         overlay.isClickable = false
+         overlay.removeAllViews(); overlay.visibility = View.VISIBLE; overlayMode = mode
+         landing.visibility = View.GONE
++        handler.removeCallbacks(hideHud)
++        hud.animate().cancel()
++        hud.alpha = 0f
++        hud.translationY = 0f
+         hud.visibility = View.GONE
+         blurEngine.syncState()
+     }
+@@ -442,9 +524,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              versionName = BuildConfig.VERSION_NAME,
              subscriptionCount = snap.subscriptions.size,
              totalChannels = availableChannels().size,
@@ -663,7 +832,7 @@ index ecfa375..620aaf1 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +564,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +613,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -671,7 +840,7 @@ index ecfa375..620aaf1 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +579,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +628,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -679,7 +848,7 @@ index ecfa375..620aaf1 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +662,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -625,6 +711,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  controller?.tune(channel, explicitRetry = true)
              }
  
@@ -690,7 +859,7 @@ index ecfa375..620aaf1 100644
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -688,6 +729,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -688,6 +778,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  "settings" -> showSettings(tabIndex = lastSettingsTab)
                  "startup" -> showStartupSettings()
                  "subscriptions" -> showSubscriptions()
@@ -698,7 +867,7 @@ index ecfa375..620aaf1 100644
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +858,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +907,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -764,7 +933,7 @@ index ecfa375..620aaf1 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +924,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +973,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -824,9 +993,9 @@ index ecfa375..620aaf1 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-+                }
-+            }
-+        }
+                 }
+             }
+         }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -862,10 +1031,10 @@ index ecfa375..620aaf1 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-                 }
++                }
 +                true
-             }
-         }
++            }
++        }
          panel.focusFirstRow()
      }
  
@@ -884,7 +1053,15 @@ index ecfa375..620aaf1 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1098,11 +1263,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1225,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             gravity = Gravity.CENTER_VERTICAL
+             isClickable = true
+             setPadding(dp(42), dp(32), dp(42), dp(32))
+-            if (!BuildConfig.IS_LITE && Build.VERSION.SDK_INT >= 21) elevation = dp(14).toFloat()
+         }
+         val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
+         overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
+@@ -1098,11 +1311,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -901,7 +1078,7 @@ index ecfa375..620aaf1 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1289,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1337,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -916,7 +1093,7 @@ index ecfa375..620aaf1 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1481,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1529,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -925,7 +1102,7 @@ index ecfa375..620aaf1 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1392,6 +1570,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1392,6 +1618,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1251,6 +1428,72 @@ index 6f23518..7157ecc 100644
          val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
          return manager.isLowRamDevice || manager.memoryClass <= 96
      }
+diff --git a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt b/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
+index fc5555d..7120777 100644
+--- a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
++++ b/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
+@@ -193,8 +193,7 @@ class CinemaSheetView(
+         }
+     }.apply {
+         isVerticalScrollBarEnabled = false
+-        isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-        if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(18))
++        isVerticalFadingEdgeEnabled = false
+         overScrollMode = OVER_SCROLL_NEVER
+         isFocusable = false
+         clipChildren = true
+@@ -261,7 +260,6 @@ class CinemaSheetView(
+         isFocusable = false
+         clipChildren = true
+         clipToPadding = true
+-        if (!BuildConfig.IS_LITE && Build.VERSION.SDK_INT >= 21) elevation = dp(12).toFloat()
+         setPadding(dp(22), dp(20), dp(22), dp(16))
+         addView(headerBlock, LayoutParams(-1, -2))
+         addView(headerDivider, LayoutParams(-1, 1))
+@@ -560,7 +558,6 @@ class CinemaModalDialog(
+         orientation = LinearLayout.VERTICAL
+         isClickable = true
+         setPadding(dp(28), dp(24), dp(28), dp(22))
+-        if (!BuildConfig.IS_LITE && Build.VERSION.SDK_INT >= 21) elevation = dp(18).toFloat()
+     }
+ 
+     init {
+@@ -579,8 +576,7 @@ class CinemaModalDialog(
+         if (message.isNotEmpty()) {
+             val msgScroll = ScrollView(context).apply {
+                 isVerticalScrollBarEnabled = false
+-                isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
+-                if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(16))
++                isVerticalFadingEdgeEnabled = false
+                 addView(TextView(context).apply {
+                     text = message
+                     textSize = sp(14f)
+diff --git a/app/src/main/res/values-v21/styles.xml b/app/src/main/res/values-v21/styles.xml
+index 96cdb56..6e1c2c7 100644
+--- a/app/src/main/res/values-v21/styles.xml
++++ b/app/src/main/res/values-v21/styles.xml
+@@ -3,6 +3,8 @@
+         <item name="android:fontFamily">sans</item>
+         <item name="android:windowActionModeOverlay">true</item>
+         <item name="android:windowFullscreen">true</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
+         <item name="android:colorAccent">#F2F5FA</item>
+         <item name="android:windowBackground">#07090D</item>
+         <item name="android:windowNoTitle">true</item>
+diff --git a/app/src/main/res/values-v23/styles.xml b/app/src/main/res/values-v23/styles.xml
+index 83de4df..37f024c 100644
+--- a/app/src/main/res/values-v23/styles.xml
++++ b/app/src/main/res/values-v23/styles.xml
+@@ -3,6 +3,8 @@
+         <item name="android:fontFamily">sans</item>
+         <item name="android:windowActionModeOverlay">true</item>
+         <item name="android:windowFullscreen">true</item>
++        <item name="android:statusBarColor">@android:color/transparent</item>
++        <item name="android:navigationBarColor">@android:color/transparent</item>
+         <item name="android:colorAccent">#F2F5FA</item>
+         <item name="android:windowLightStatusBar">false</item>
+         <item name="android:windowBackground">#07090D</item>
 diff --git a/app/src/test/java/app/swifttv/player/CatalogTest.kt b/app/src/test/java/app/swifttv/player/CatalogTest.kt
 index abf936e..137b678 100644
 --- a/app/src/test/java/app/swifttv/player/CatalogTest.kt
