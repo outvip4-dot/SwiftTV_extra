@@ -823,7 +823,7 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..08027bc 100644
+index ecfa375..8bd0dae 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -17,6 +17,8 @@ import android.view.KeyEvent
@@ -1020,7 +1020,7 @@ index ecfa375..08027bc 100644
          onPrimary: (String) -> Boolean
      ) {
 -        priorModalFocus = currentFocus
-+        if (modalHost.isEmpty()) priorModalFocus = currentFocus
++        if (!modalHost.isNotEmpty()) priorModalFocus = currentFocus
          modalHost.removeAllViews()
          modalHost.visibility = View.VISIBLE
          val dialog = CinemaModalDialog(
