@@ -163,10 +163,25 @@ index 803b93b..4050c35 100644
      fun allEpgUrls(): List<String> = buildList {
          if (customEpgUrl.isNotBlank()) add(customEpgUrl.trim())
 diff --git a/app/src/main/java/app/swifttv/player/CatalogStore.kt b/app/src/main/java/app/swifttv/player/CatalogStore.kt
-index db4a644..0608b23 100644
+index db4a644..1d88b0d 100644
 --- a/app/src/main/java/app/swifttv/player/CatalogStore.kt
 +++ b/app/src/main/java/app/swifttv/player/CatalogStore.kt
-@@ -11,8 +11,12 @@ class CatalogStore(context: Context) {
+@@ -5,14 +5,27 @@ import android.util.AtomicFile
+ import org.json.JSONArray
+ import org.json.JSONObject
+ import java.io.File
++import java.util.concurrent.Executors
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
+ 
+ class CatalogStore(context: Context) {
+     private val file = AtomicFile(File(context.filesDir, "catalog-v1.json"))
++    private val diskLock = Any()
++    private val dirty = AtomicBoolean(false)
++    private val writeScheduled = AtomicBoolean(false)
++    private val writer = Executors.newSingleThreadScheduledExecutor { r ->
++        Thread(r, "swifttv-catalog-io").apply { isDaemon = true }
++    }
      @Volatile private var state = read()
      @Synchronized fun snapshot(): CatalogState = state
      @Synchronized fun replaceSubscription(subscription: Subscription, parsed: ParsedPlaylist) {
@@ -181,7 +196,7 @@ index db4a644..0608b23 100644
          val fresh = parsed.entries.map { it.copy(subscriptionId = resolvedSub.id) }
          val next = state.copy(
              entries = state.entries.filterNot { it.subscriptionId == resolvedSub.id } + fresh,
-@@ -20,6 +24,12 @@ class CatalogStore(context: Context) {
+@@ -20,6 +33,12 @@ class CatalogStore(context: Context) {
          )
          persist(next)
      }
@@ -194,7 +209,7 @@ index db4a644..0608b23 100644
      @Synchronized fun removeSubscription(id: String) {
          persist(state.copy(entries = state.entries.filterNot { it.subscriptionId == id },
              subscriptions = state.subscriptions.filterNot { it.id == id }))
-@@ -32,6 +42,19 @@ class CatalogStore(context: Context) {
+@@ -32,16 +51,48 @@ class CatalogStore(context: Context) {
          if (trimmed.isNotEmpty()) httpUri(trimmed)
          if (state.customEpgUrl != trimmed) persist(state.copy(customEpgUrl = trimmed))
      }
@@ -214,7 +229,83 @@ index db4a644..0608b23 100644
      @Synchronized fun favorite(id: String): Boolean {
          val next = state.favorites.toMutableSet()
          val added = if (id in next) { next.remove(id); false } else { next.add(id); true }
-@@ -82,8 +105,9 @@ class CatalogStore(context: Context) {
+         persist(state.copy(favorites = next))
+         return added
+     }
+-    @Synchronized fun remember(id: String) { if (state.lastChannel != id) persist(state.copy(lastChannel = id)) }
++    @Synchronized fun remember(id: String) {
++        if (state.lastChannel != id) {
++            state = state.copy(lastChannel = id)
++            schedulePersist()
++        }
++    }
+     @Synchronized fun record(url: String, transform: (SourceStat) -> SourceStat) {
+         val key = sourceId(url)
+-        persist(state.copy(stats = state.stats + (key to transform(state.stats[key] ?: SourceStat()))))
++        val prev = state.stats[key] ?: SourceStat()
++        val updated = transform(prev)
++        if (updated == prev) return
++        state = state.copy(stats = state.stats + (key to updated))
++        schedulePersist()
++    }
++    fun flushAsync() {
++        if (!dirty.get()) return
++        runCatching {
++            writer.execute {
++                if (dirty.compareAndSet(true, false)) {
++                    runCatching { writeLatest() }
++                }
++            }
++        }
+     }
+     @Synchronized fun clearCooldown(url: String) { record(url) { it.copy(cooldownUntil = 0) } }
+     @Synchronized fun diagnostics(device: String, routingPreference: String = "unknown"): String =
+@@ -64,13 +115,38 @@ class CatalogStore(context: Context) {
+         }
+     } catch (_: Exception) { CatalogState() }
+ 
++    private fun schedulePersist() {
++        dirty.set(true)
++        if (writeScheduled.compareAndSet(false, true)) {
++            runCatching {
++                writer.schedule({
++                    writeScheduled.set(false)
++                    if (dirty.compareAndSet(true, false)) {
++                        runCatching { writeLatest() }
++                    }
++                }, 1500L, TimeUnit.MILLISECONDS)
++            }.onFailure { writeScheduled.set(false) }
++        }
++    }
++
++    private fun writeLatest() {
++        synchronized(diskLock) {
++            val snapshotBytes = encode(state).toByteArray(Charsets.UTF_8)
++            val stream = file.startWrite()
++            try {
++                stream.write(snapshotBytes)
++                file.finishWrite(stream)
++            } catch (error: Exception) {
++                file.failWrite(stream)
++                throw error
++            }
++        }
++    }
++
+     private fun persist(next: CatalogState) {
+-        val stream = file.startWrite()
+-        try {
+-            stream.write(encode(next).toByteArray(Charsets.UTF_8))
+-            file.finishWrite(stream)
+-            state = next
+-        } catch (error: Exception) { file.failWrite(stream); throw error }
++        state = next
++        dirty.set(false)
++        writeLatest()
+     }
+ 
+     companion object {
+@@ -82,8 +158,9 @@ class CatalogStore(context: Context) {
                  .put("headers", JSONObject(e.headers)) }))
              .put("subscriptions", JSONArray(s.subscriptions.map { sub -> JSONObject().put("id", sub.id)
                  .put("name", sub.name).put("url", sub.url).put("updatedAt", sub.updatedAt)
@@ -226,7 +317,7 @@ index db4a644..0608b23 100644
              .put("stats", JSONObject().apply { s.stats.forEach { (key, x) -> put(key, JSONObject()
                  .put("attempts", x.attempts).put("successes", x.successes).put("firstFrameMs", x.firstFrameMs)
                  .put("rebufferMs", x.rebufferMs).put("playedMs", x.playedMs).put("checkedAt", x.checkedAt)
-@@ -102,9 +126,13 @@ class CatalogStore(context: Context) {
+@@ -102,9 +179,13 @@ class CatalogStore(context: Context) {
                      e.optString("profile"), e.optString("logo"))
              }
              val subs = root.getJSONArray("subscriptions").objects().map { e ->
@@ -241,7 +332,7 @@ index db4a644..0608b23 100644
              val stats = root.optJSONObject("stats") ?: JSONObject()
              return CatalogState(entries, subs,
                  root.getJSONArray("favorites").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() },
-@@ -117,7 +145,7 @@ class CatalogStore(context: Context) {
+@@ -117,7 +198,7 @@ class CatalogStore(context: Context) {
                          x.optInt("cancelled", if (x.optString("error").isEmpty()) maxOf(0, x.optInt("attempts") - x.optInt("successes")) else 0),
                          x.optString("lastOutcome"),
                          x.optString("audioCodec"))
@@ -251,7 +342,7 @@ index db4a644..0608b23 100644
          private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
      }
 diff --git a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt b/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
-index ad83427..e410dc2 100644
+index ad83427..be2ce26 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaBlurEngine.kt
 @@ -44,12 +44,23 @@ class CinemaBlurEngine(private val context: Context) {
@@ -287,7 +378,7 @@ index ad83427..e410dc2 100644
              val v = ref.get()
              v != null && v.isShown && v.width > 0 && v.height > 0
          }
-@@ -85,25 +96,28 @@ class CinemaBlurEngine(private val context: Context) {
+@@ -85,30 +96,32 @@ class CinemaBlurEngine(private val context: Context) {
              val targetBitmap = bitmap
              val px = pixels
              val tmp = scratch
@@ -307,10 +398,10 @@ index ad83427..e410dc2 100644
 -                val captured = runCatching { tv.getBitmap(targetBitmap) }.getOrNull()
 -                if (captured != null) {
 -                    targetBitmap.getPixels(px, 0, bufW, 0, 0, bufW, bufH)
+-                    blurSeparable(px, tmp, bufW, bufH, radius = 6)
 +                val capturedOk = runCatching {
 +                    val captured = tv.getBitmap(targetBitmap)
 +                    captured.getPixels(px, 0, bufW, 0, 0, bufW, bufH)
-                     blurSeparable(px, tmp, bufW, bufH, radius = 6)
                      blurSeparable(px, tmp, bufW, bufH, radius = 5)
                      blurSeparable(px, tmp, bufW, bufH, radius = 3)
                      applyDarkGlassMaterial(px)
@@ -321,6 +412,12 @@ index ad83427..e410dc2 100644
                      hasValidFrame = true
                      consumers.forEach { it.get()?.takeIf(View::isShown)?.invalidate() }
                  }
+             }
+-            if (running) handler.postDelayed(this, 58L)
++            if (running) handler.postDelayed(this, 130L)
+         }
+     }
+ 
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 index 151d7a0..cd43e52 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
@@ -1161,10 +1258,46 @@ index ecfa375..8fca1a5 100644
          landing.visibility = View.GONE
          syncChannelCursor(channel.id)
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
-index 41776e6..8bcc0a6 100644
+index 41776e6..5da7ef2 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
 +++ b/app/src/main/java/app/swifttv/player/Network.kt
-@@ -339,10 +339,10 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+@@ -3,6 +3,7 @@ package app.swifttv.player
+ import okhttp3.Cache
+ import okhttp3.Call
+ import okhttp3.Callback
++import okhttp3.ConnectionPool
+ import okhttp3.ConnectionSpec
+ import okhttp3.OkHttpClient
+ import okhttp3.Request
+@@ -32,8 +33,12 @@ data class ImportErrorInfo(val message: String, val relayEligible: Boolean)
+ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.create() }.getOrNull()) {
+     // A live MPEG-TS/FLV body can remain open for hours. Its total duration is not a timeout;
+     // readTimeout still bounds a stalled socket, and the player bounds first-frame waits.
+-    val client = OkHttpClient.Builder().connectTimeout(3, TimeUnit.SECONDS)
+-        .readTimeout(8, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS)
++    val client = OkHttpClient.Builder()
++        .connectTimeout(2500, TimeUnit.MILLISECONDS)
++        .readTimeout(6, TimeUnit.SECONDS)
++        .callTimeout(0, TimeUnit.SECONDS)
++        .retryOnConnectionFailure(true)
++        .connectionPool(ConnectionPool(12, 3, TimeUnit.MINUTES))
+         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS, ConnectionSpec.CLEARTEXT))
+         .apply { if (tlsConfig != null) sslSocketFactory(tlsConfig.sslSocketFactory, tlsConfig.trustManager) }
+         .build()
+@@ -45,9 +50,9 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+ 
+     // Fast parallel-race client for Happy Eyeballs candidate selection.
+     private val probeClient = client.newBuilder()
+-        .connectTimeout(2, TimeUnit.SECONDS)
+-        .readTimeout(2500, TimeUnit.MILLISECONDS)
+-        .callTimeout(2500, TimeUnit.MILLISECONDS)
++        .connectTimeout(1500, TimeUnit.MILLISECONDS)
++        .readTimeout(2000, TimeUnit.MILLISECONDS)
++        .callTimeout(2000, TimeUnit.MILLISECONDS)
+         .build()
+ 
+     // Dedicated bounded fast client for channel logo downloads so dead hosts never stall UI scrolling.
+@@ -339,10 +344,10 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
      }
  
      fun close() {
@@ -1180,10 +1313,10 @@ index 41776e6..8bcc0a6 100644
  
      companion object {
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..c7af7ca 100644
+index 651acfc..c5fc30e 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-@@ -21,19 +21,24 @@ import androidx.media3.common.PlaybackException
+@@ -21,19 +21,26 @@ import androidx.media3.common.PlaybackException
  import androidx.media3.common.Player
  import androidx.media3.common.Timeline
  import androidx.media3.common.Tracks
@@ -1197,9 +1330,11 @@ index 651acfc..c7af7ca 100644
 +import androidx.media3.exoplayer.Renderer
  import androidx.media3.exoplayer.analytics.AnalyticsListener
 +import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
++import androidx.media3.exoplayer.hls.HlsMediaSource
  import androidx.media3.exoplayer.rtsp.RtspMediaSource
  import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
  import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
++import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 +import androidx.media3.exoplayer.video.VideoRendererEventListener
  import androidx.media3.extractor.DefaultExtractorsFactory
  import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -1208,8 +1343,12 @@ index 651acfc..c7af7ca 100644
  import androidx.media3.ui.PlayerView
  import okhttp3.Call
  import java.net.Inet6Address
-@@ -191,9 +196,34 @@ class PlaybackController(
-         .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 4)
+@@ -188,24 +195,50 @@ class PlaybackController(
+             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                 DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+         )
+-        .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 4)
++        .setTsExtractorTimestampSearchBytes(TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES * 2)
      val player: ExoPlayer = ExoPlayer.Builder(
          context,
 -        DefaultRenderersFactory(context)
@@ -1245,7 +1384,16 @@ index 651acfc..c7af7ca 100644
      )
          .setTrackSelector(selector)
          .setLoadControl(
-@@ -206,6 +236,7 @@ class PlaybackController(
+             if (BuildConfig.IS_LITE) {
+-                DefaultLoadControl.Builder().setBufferDurationsMs(2500, 12000, 700, 1500)
+-                    .setTargetBufferBytes(8 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()
++                DefaultLoadControl.Builder().setBufferDurationsMs(2500, 15000, 500, 1500)
++                    .setTargetBufferBytes(12 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(true).build()
+             } else {
+-                DefaultLoadControl.Builder().setBufferDurationsMs(3000, 15000, 700, 1800)
+-                    .setTargetBufferBytes(16 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()
++                DefaultLoadControl.Builder().setBufferDurationsMs(3500, 20000, 450, 1500)
++                    .setTargetBufferBytes(24 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(true).build()
              }
          )
          .build().apply {
@@ -1253,7 +1401,18 @@ index 651acfc..c7af7ca 100644
              setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
              setHandleAudioBecomingNoisy(true)
          }
-@@ -255,6 +286,7 @@ class PlaybackController(
+@@ -244,7 +277,10 @@ class PlaybackController(
+     private var lastFirstFrameMs = 0L
+     private var closed = false
+     private var warmCall: Call? = null
++    private var warmCallPrev: Call? = null
+     private var sniffCall: Call? = null
++    @Volatile private var ipv6CachedAt = 0L
++    @Volatile private var ipv6CachedValue = false
+     private var cancelRace: (() -> Unit)? = null
+     private var pendingTune: Runnable? = null
+     private var pendingReconnect: Runnable? = null
+@@ -255,10 +291,12 @@ class PlaybackController(
      val probing: Boolean get() = probeIndex >= 0
      var onInternetRestored: (() -> Unit)? = null
  
@@ -1261,7 +1420,51 @@ index 651acfc..c7af7ca 100644
      private var networkCallback: ConnectivityManager.NetworkCallback? = null
      private var legacyConnectivityReceiver: BroadcastReceiver? = null
  
-@@ -302,6 +334,68 @@ class PlaybackController(
+     private fun handleConnectivityRestored() {
++        ipv6CachedAt = 0L
+         handler.post {
+             if (!closed && exhausted && current != null && !probing && hasInternet()) {
+                 onInternetRestored?.invoke()
+@@ -278,21 +316,31 @@ class PlaybackController(
+     }
+ 
+     fun hasGlobalIpv6(): Boolean {
+-        if (Build.VERSION.SDK_INT >= 23) {
++        val now = SystemClock.elapsedRealtime()
++        if (ipv6CachedAt > 0L && now - ipv6CachedAt < 5_000L) return ipv6CachedValue
++        val result = if (Build.VERSION.SDK_INT >= 23) {
+             val manager = connectivity
+             val active = manager?.activeNetwork
+             val link = active?.let { manager.getLinkProperties(it) }
+             if (link != null) {
+-                return link.linkAddresses.any { isGlobalUnicastIpv6(it.address) }
++                link.linkAddresses.any { isGlobalUnicastIpv6(it.address) }
++            } else {
++                probeIpv6ViaInterfaces()
+             }
++        } else {
++            probeIpv6ViaInterfaces()
+         }
+-        return runCatching {
+-            NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+-                .flatMap { it.inetAddresses.toList() }
+-                .any { isGlobalUnicastIpv6(it) }
+-        }.getOrDefault(false)
++        ipv6CachedValue = result
++        ipv6CachedAt = now
++        return result
+     }
+ 
++    private fun probeIpv6ViaInterfaces(): Boolean = runCatching {
++        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
++            .flatMap { it.inetAddresses.toList() }
++            .any { isGlobalUnicastIpv6(it) }
++    }.getOrDefault(false)
++
+     private fun isGlobalUnicastIpv6(addr: java.net.InetAddress): Boolean =
+         addr is Inet6Address &&
+             !addr.isLoopbackAddress &&
+@@ -302,6 +350,68 @@ class PlaybackController(
              (addr.address[0].toInt() and 0xfe) != 0xfc
  
      fun effectiveRoutingMode(): RoutingMode = RoutingMode.read(context)
@@ -1330,15 +1533,78 @@ index 651acfc..c7af7ca 100644
  
      fun tune(
          channel: Channel,
-@@ -510,6 +604,7 @@ class PlaybackController(
-                 DefaultMediaSourceFactory(factory, extractorsFactory).createMediaSource(item)
+@@ -319,6 +429,7 @@ class PlaybackController(
+         }
+         finishSource()
+         warmCall?.cancel()
++        warmCallPrev?.cancel()
+         current = channel
+         exhausted = false
+         streamSpec = StreamSpec()
+@@ -341,7 +452,7 @@ class PlaybackController(
+ 
+     fun tuneDebounced(channel: Channel, requestedTime: Long) {
+         pendingTune?.let { handler.removeCallbacks(it) }
+-        pendingTune = Runnable { pendingTune = null; tune(channel, requestedTime) }.also { handler.postDelayed(it, 150) }
++        pendingTune = Runnable { pendingTune = null; tune(channel, requestedTime) }.also { handler.postDelayed(it, 90) }
+     }
+ 
+     private fun cancelPending() {
+@@ -427,8 +538,6 @@ class PlaybackController(
+             sniffCall?.cancel(); sniffCall = null
+             flush()
+         }
+-        player.stop()
+-        player.clearMediaItems()
+         player.playWhenReady = true
+         entry = next
+         if (!probing) startupSourceCheck?.attempting()
+@@ -472,6 +581,7 @@ class PlaybackController(
+         })
+         if (mime != null) prepare(next, mime)
+         else {
++            player.stop()
+             val expected = switchId
+             sniffCall = network.sniff(next) { result ->
+                 handler.post {
+@@ -499,18 +609,31 @@ class PlaybackController(
+         val itemBuilder = MediaItem.Builder().setUri(next.url).setMediaId(switchId)
+         if (mime.isNotEmpty()) itemBuilder.setMimeType(mime)
+         val item = itemBuilder.build()
++        val loadErrorPolicy = DefaultLoadErrorHandlingPolicy(2)
+         val mediaSource = when (scheme) {
+-            "rtsp" -> RtspMediaSource.Factory().setTimeoutMs(8000).createMediaSource(item)
+-            "rtmp" -> DefaultMediaSourceFactory(RtmpDataSource.Factory(), extractorsFactory).createMediaSource(item)
+-            "udp", "rtp" -> DefaultMediaSourceFactory({ MulticastUdpDataSource(context) }, extractorsFactory).createMediaSource(item)
++            "rtsp" -> RtspMediaSource.Factory().setTimeoutMs(6000).createMediaSource(item)
++            "rtmp" -> DefaultMediaSourceFactory(RtmpDataSource.Factory(), extractorsFactory)
++                .setLoadErrorHandlingPolicy(loadErrorPolicy).createMediaSource(item)
++            "udp", "rtp" -> DefaultMediaSourceFactory({ MulticastUdpDataSource(context) }, extractorsFactory)
++                .setLoadErrorHandlingPolicy(loadErrorPolicy).createMediaSource(item)
+             else -> {
+                 val effectiveUa = next.headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                     ?: Network.USER_AGENT
+                 val factory = OkHttpCompat.mediaHttpDataSourceFactory(network.client, effectiveUa, next.headers)
+-                DefaultMediaSourceFactory(factory, extractorsFactory).createMediaSource(item)
++                if (mime == MimeTypes.APPLICATION_M3U8) {
++                    HlsMediaSource.Factory(factory)
++                        .setAllowChunklessPreparation(true)
++                        .setLoadErrorHandlingPolicy(loadErrorPolicy)
++                        .createMediaSource(item)
++                } else {
++                    DefaultMediaSourceFactory(factory, extractorsFactory)
++                        .setLoadErrorHandlingPolicy(loadErrorPolicy)
++                        .createMediaSource(item)
++                }
              }
          }
+-        player.setMediaSource(mediaSource)
 +        CrashDiag.markStage(context, "connecting")
-         player.setMediaSource(mediaSource)
++        player.setMediaSource(mediaSource, true)
          player.prepare()
          player.playWhenReady = true
-@@ -576,6 +671,7 @@ class PlaybackController(
+     }
+@@ -576,6 +699,7 @@ class PlaybackController(
      }
  
      private fun fail(message: String) {
@@ -1346,7 +1612,45 @@ index 651acfc..c7af7ca 100644
          val failedEntry = entry ?: return
          Log.w("SwiftTVMetric", "source_failed source=" + sourceId(failedEntry.url) + " error=" + DiagnosticRedaction.message(message))
          finishSource(failed = true)
-@@ -737,6 +833,7 @@ class PlaybackController(
+@@ -630,7 +754,7 @@ class PlaybackController(
+                     callback.onProbeProgress(probeIndex + 1, probeItems.size, current?.name.orEmpty() + " · 短时播放完成")
+                     nextProbe()
+                 }
+-                if (now - lastFlush >= 10000) flush()
++                if (now - lastFlush >= 20000) flush()
+             }
+             if (!probing && current != null && !exhausted && (entry != null || cancelRace != null)) {
+                 reportStartupSourceIssue(now)
+@@ -698,6 +822,20 @@ class PlaybackController(
+         ).firstOrNull() ?: return
+         warmCall?.cancel()
+         warmCall = network.warm(source)
++        warmCallPrev?.cancel()
++        if (channels.size >= 3) {
++            val prev = channels[(index - 1 + channels.size) % channels.size]
++            val prevSource = SourceRoutes.rank(
++                prev.sources,
++                store.snapshot().stats,
++                System.currentTimeMillis(),
++                effectiveRoutingMode(),
++                ipv6Available = hasGlobalIpv6()
++            ).firstOrNull()
++            if (prevSource != null && prevSource.url != source.url) {
++                warmCallPrev = network.warm(prevSource)
++            }
++        }
+     }
+ 
+     fun startProbe(channels: List<Channel>) {
+@@ -708,6 +846,7 @@ class PlaybackController(
+         beforeProbeId = current?.id
+         finishSource()
+         warmCall?.cancel()
++        warmCallPrev?.cancel()
+         probeItems = items
+         probeIndex = 0
+         player.volume = 0f
+@@ -737,6 +876,7 @@ class PlaybackController(
      }
  
      fun stop() {
@@ -1354,7 +1658,7 @@ index 651acfc..c7af7ca 100644
          cancelPending()
          startupSourceCheck = null
          if (probing) stopProbe(false)
-@@ -748,6 +845,7 @@ class PlaybackController(
+@@ -748,12 +888,15 @@ class PlaybackController(
          callback.onStreamSpecChanged(streamSpec)
      }
      fun close() {
@@ -1362,7 +1666,15 @@ index 651acfc..c7af7ca 100644
          if (closed) return
          closed = true
          cancelPending()
-@@ -764,8 +862,8 @@ class PlaybackController(
+         handler.removeCallbacksAndMessages(null)
+         warmCall?.cancel()
++        warmCallPrev?.cancel()
+         finishSource()
++        store.flushAsync()
+         runCatching {
+             if (Build.VERSION.SDK_INT >= 21) {
+                 networkCallback?.let { connectivity?.unregisterNetworkCallback(it) }
+@@ -764,8 +907,8 @@ class PlaybackController(
              legacyConnectivityReceiver?.let { context.unregisterReceiver(it) }
              legacyConnectivityReceiver = null
          }
@@ -1373,7 +1685,7 @@ index 651acfc..c7af7ca 100644
      }
      private fun classify(error: PlaybackException): String = PlaybackErrors.describe(error)
      private fun supportsHardware(format: Format): Boolean =
-@@ -773,7 +871,16 @@ class PlaybackController(
+@@ -773,7 +916,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -1390,7 +1702,35 @@ index 651acfc..c7af7ca 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-@@ -858,6 +965,7 @@ class PlaybackController(
+@@ -782,7 +934,9 @@ class PlaybackController(
+                         lastAudioMime = audioGroup.getTrackFormat(i).sampleMimeType.orEmpty()
+                     }
+                     if (lastAudioMime.isNotEmpty()) {
+-                        entry?.let { e -> store.record(e.url) { it.copy(audioCodec = lastAudioMime) } }
++                        entry?.let { e ->
++                            store.record(e.url) { if (it.audioCodec == lastAudioMime) it else it.copy(audioCodec = lastAudioMime) }
++                        }
+                     }
+                 } else {
+                     val unselectedMimes = tracks.groups
+@@ -795,7 +949,7 @@ class PlaybackController(
+                         .distinct()
+                     if (unselectedMimes.isNotEmpty()) {
+                         val marker = "unsupported:" + unselectedMimes.joinToString(",")
+-                        entry?.let { e -> store.record(e.url) { it.copy(audioCodec = marker) } }
++                        entry?.let { e -> store.record(e.url) { if (it.audioCodec == marker) it else it.copy(audioCodec = marker) } }
+                     }
+                 }
+                 if (video != null) {
+@@ -851,13 +1005,14 @@ class PlaybackController(
+                 if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
+                 if (eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId != switchId) return
+                 val e = entry ?: return
+-                store.record(e.url) { it.copy(audioStarted = true) }
++                store.record(e.url) { if (it.audioStarted) it else it.copy(audioStarted = true) }
+             }
+             override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                 if (closed || firstFrame || entry == null || eventTime.timeline.isEmpty) return
                  val window = Timeline.Window()
                  if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId != switchId) return
