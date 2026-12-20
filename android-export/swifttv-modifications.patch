@@ -419,7 +419,7 @@ index ad83427..be2ce26 100644
      }
  
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-index 151d7a0..cd43e52 100644
+index 151d7a0..fd729b4 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 @@ -64,9 +64,11 @@ class CinemaRibbonView(
@@ -564,7 +564,15 @@ index 151d7a0..cd43e52 100644
              })
          }
      }
-@@ -809,6 +818,9 @@ class CinemaRibbonView(
+@@ -750,6 +759,7 @@ class CinemaRibbonView(
+     }
+ 
+     fun renderSettingsPane() {
++        val hadFocus = settingsContent.hasFocus()
+         val m = settingsModelProvider()
+         headerTitle.text = "设置"
+         positionReadout.text = "v${m.versionName}"
+@@ -809,6 +819,9 @@ class CinemaRibbonView(
  
          // 3. Playback & Hardware
          addSettingsSectionLabel("播放与解码")
@@ -574,7 +582,7 @@ index 151d7a0..cd43e52 100644
          addSettingsRow(settingsSegmentRow(TvGlyph.ROUTE, "优先路由策略", "IPv4 / IPv6 与并发择优", m.routingLabel, focusKey = "routing") {
              settingsActions.onCycleRouting()
          }, backOnLeft = false)
-@@ -845,6 +857,12 @@ class CinemaRibbonView(
+@@ -845,6 +858,12 @@ class CinemaRibbonView(
              "共 ${m.subscriptionCount} 个源 · ${m.totalChannels} 个频道",
              focusKey = "subs"
          ) { _, _ -> settingsActions.onOpenSubscriptions() })
@@ -587,7 +595,17 @@ index 151d7a0..cd43e52 100644
          addSettingsRow(settingsActionRow(
              TvGlyph.GUIDE,
              "XMLTV 节目单地址",
-@@ -970,6 +988,17 @@ class CinemaRibbonView(
+@@ -870,6 +889,9 @@ class CinemaRibbonView(
+         ) { _, _ ->
+             settingsActions.onShowAboutInfo()
+         })
++        if (hadFocus) {
++            focusSettingsKey(lastSettingsFocusKey)
++        }
+     }
+ 
+     fun openChannelInspector(channel: Channel): Boolean {
+@@ -970,6 +992,17 @@ class CinemaRibbonView(
          attachInspectorBackToChannelsOnLeft(reconnectRow)
          inspectorContent.addView(reconnectRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
  
@@ -605,7 +623,7 @@ index 151d7a0..cd43e52 100644
          model.previousChannel?.let { prev ->
              val prevRow = settingsActionRow(
                  TvGlyph.PLAYBACK,
-@@ -1270,6 +1299,8 @@ class CinemaRibbonView(
+@@ -1270,6 +1303,8 @@ class CinemaRibbonView(
          subtitle: String,
          initialValue: String,
          focusKey: String? = null,
@@ -614,7 +632,7 @@ index 151d7a0..cd43e52 100644
          onCycle: () -> String
      ): LinearLayout {
          val pill = TextView(context).apply {
-@@ -1287,6 +1318,8 @@ class CinemaRibbonView(
+@@ -1287,6 +1322,8 @@ class CinemaRibbonView(
              subtitle = subtitle,
              trailing = pill,
              focusKey = focusKey,
@@ -623,6 +641,47 @@ index 151d7a0..cd43e52 100644
              onTrailingFocus = { focused ->
                  pill.setTextColor(if (focused) TvStyle.inkOnPorcelain else TvStyle.ink)
                  pill.background = TvStyle.badge(context, onPorcelain = focused)
+@@ -1433,12 +1470,39 @@ class CinemaRibbonView(
+ 
+     private fun focusSettingsKey(key: String?) {
+         settingsScroll.post {
+-            val remembered = key?.let { settingsFocusViews[it] }
++            val resolvedKey = key ?: lastSettingsFocusKey
++            val remembered = resolvedKey?.let { settingsFocusViews[it] }
+             val target = remembered ?: findFirstFocusable(settingsContent) ?: railViews[SETTINGS_KEY]
+             target?.requestFocus()
+         }
+     }
+ 
++    fun restoreLastFocus(): Boolean {
++        when {
++            inspectedChannel != null -> {
++                val target = lastInspectorFocusKey?.let { inspectorFocusViews[it] } ?: findFirstFocusable(inspectorContent)
++                return target?.requestFocus() == true
++            }
++            settingsMode -> {
++                val target = lastSettingsFocusKey?.let { settingsFocusViews[it] }
++                    ?: findFirstFocusable(settingsContent)
++                    ?: railViews[SETTINGS_KEY]
++                return target?.requestFocus() == true
++            }
++            lastFocus?.isShown == true && lastFocus?.isFocusable == true -> {
++                return lastFocus?.requestFocus() == true
++            }
++            rows.isNotEmpty() -> {
++                focusSelectedCard()
++                return true
++            }
++            else -> {
++                focusActiveRailItem()
++                return true
++            }
++        }
++    }
++
+     fun jumpToPlayingChannel(): Boolean {
+         val id = playbackId ?: return false
+         selection.channels.firstOrNull { it.id == id } ?: return false
 diff --git a/app/src/main/java/app/swifttv/player/CrashDiag.kt b/app/src/main/java/app/swifttv/player/CrashDiag.kt
 new file mode 100644
 index 0000000..97899b6
@@ -764,7 +823,7 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..8fca1a5 100644
+index ecfa375..08027bc 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -17,6 +17,8 @@ import android.view.KeyEvent
@@ -956,7 +1015,38 @@ index ecfa375..8fca1a5 100644
          super.onDestroy()
      }
  
-@@ -405,6 +496,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -343,7 +434,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         onExtra: (() -> Unit)? = null,
+         onPrimary: (String) -> Boolean
+     ) {
+-        priorModalFocus = currentFocus
++        if (modalHost.isEmpty()) priorModalFocus = currentFocus
+         modalHost.removeAllViews()
+         modalHost.visibility = View.VISIBLE
+         val dialog = CinemaModalDialog(
+@@ -373,10 +464,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         modalHost.visibility = View.GONE
+         val restore = priorModalFocus
+         priorModalFocus = null
+-        if (restore != null && restore.isShown && restore.isFocusable) {
+-            restore.requestFocus()
+-        } else if (!overlay.isVisible) {
+-            root.requestFocus()
++        val restored = restore != null && restore.isShown && restore.isFocusable && restore.requestFocus()
++        if (!restored) {
++            when {
++                overlayMode == "channels" && overlay.isVisible && ribbon?.parent == overlay -> {
++                    ribbon?.restoreLastFocus()
++                }
++                overlay.isVisible -> {
++                    (overlay.getChildAt(0) as? CinemaSheetView)?.focusFirstRow()
++                }
++                else -> root.requestFocus()
++            }
+         }
+         blurEngine.syncState()
+     }
+@@ -405,6 +503,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          overlay.isClickable = false
          overlay.removeAllViews(); overlay.visibility = View.VISIBLE; overlayMode = mode
          landing.visibility = View.GONE
@@ -967,7 +1057,7 @@ index ecfa375..8fca1a5 100644
          hud.visibility = View.GONE
          blurEngine.syncState()
      }
-@@ -442,9 +537,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -442,9 +544,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              versionName = BuildConfig.VERSION_NAME,
              subscriptionCount = snap.subscriptions.size,
              totalChannels = availableChannels().size,
@@ -979,7 +1069,7 @@ index ecfa375..8fca1a5 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +626,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +633,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -987,7 +1077,7 @@ index ecfa375..8fca1a5 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +641,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +648,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -995,7 +1085,7 @@ index ecfa375..8fca1a5 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +724,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -625,6 +731,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  controller?.tune(channel, explicitRetry = true)
              }
  
@@ -1006,15 +1096,19 @@ index ecfa375..8fca1a5 100644
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -688,6 +791,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
-                 "settings" -> showSettings(tabIndex = lastSettingsTab)
+@@ -685,9 +795,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             when (previous.mode) {
+                 "channels" -> showChannels(restore = true)
+                 "options" -> showOptions(availableChannels().firstOrNull { it.id == previous.channelId } ?: controller?.current)
+-                "settings" -> showSettings(tabIndex = lastSettingsTab)
++                "settings" -> showSettings(tabIndex = lastSettingsTab, focusRight = true)
                  "startup" -> showStartupSettings()
                  "subscriptions" -> showSubscriptions()
 +                "hidden_channels" -> showHiddenChannels()
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +920,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +927,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -1080,7 +1174,7 @@ index ecfa375..8fca1a5 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +986,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +993,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -1174,7 +1268,7 @@ index ecfa375..8fca1a5 100644
 +                menuHistory.removeAll { it.mode == "sub_groups" }
 +                if (store.snapshot().subscriptions.isEmpty()) {
 +                    menuHistory.removeAll { it.mode == "subscriptions" }
-+                    showSettings()
++                    showSettings(focusRight = true, focusKey = "subs")
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
@@ -1200,7 +1294,7 @@ index ecfa375..8fca1a5 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1011,7 +1238,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1245,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              gravity = Gravity.CENTER_VERTICAL
              isClickable = true
              setPadding(dp(42), dp(32), dp(42), dp(32))
@@ -1208,7 +1302,7 @@ index ecfa375..8fca1a5 100644
          }
          val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
          overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-@@ -1098,11 +1324,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1331,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -1225,7 +1319,7 @@ index ecfa375..8fca1a5 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1350,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1357,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -1240,7 +1334,7 @@ index ecfa375..8fca1a5 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1542,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1549,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -1249,7 +1343,17 @@ index ecfa375..8fca1a5 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1392,6 +1631,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1327,7 +1573,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             probeLabel = panel.addInfoBlock("准备开始检测…", ink)
+             panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
+                 controller?.stopProbe(); closeOverlay()
+-            }.requestFocus()
++            }
++            panel.focusFirstRow()
+             controller?.startProbe(channels)
+             true
+         }
+@@ -1392,6 +1639,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1819,7 +1923,7 @@ index 6f23518..7157ecc 100644
          return manager.isLowRamDevice || manager.memoryClass <= 96
      }
 diff --git a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt b/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
-index fc5555d..7120777 100644
+index fc5555d..5eb80ed 100644
 --- a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
 +++ b/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
 @@ -193,8 +193,7 @@ class CinemaSheetView(
@@ -1832,7 +1936,35 @@ index fc5555d..7120777 100644
          overScrollMode = OVER_SCROLL_NEVER
          isFocusable = false
          clipChildren = true
-@@ -261,7 +260,6 @@ class CinemaSheetView(
+@@ -210,16 +209,26 @@ class CinemaSheetView(
+         text = "返回"
+         textSize = sp(13f)
+         isAllCaps = false
+-        isFocusable = false
++        isFocusable = true
+         isFocusableInTouchMode = false
+         isClickable = true
+         setTextColor(TvStyle.ink)
++        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+         gravity = Gravity.CENTER
+         includeFontPadding = false
+         minWidth = 0; minimumWidth = 0; minHeight = dp(30); minimumHeight = dp(30)
+         setPadding(dp(14), dp(5), dp(14), dp(5))
+         background = TvStyle.pillButton(context)
+         if (Build.VERSION.SDK_INT >= 21) stateListAnimator = null
++        setOnFocusChangeListener { v, focused ->
++            setTextColor(if (focused) TvStyle.inkOnPorcelain else TvStyle.ink)
++            typeface = Typeface.create("sans-serif-medium", if (focused) Typeface.BOLD else Typeface.NORMAL)
++            if (!TvStyle.lightweight(context)) {
++                v.animate().cancel()
++                val s = if (focused) 1.04f else 1f
++                v.animate().scaleX(s).scaleY(s).setDuration(140L).setInterpolator(TvStyle.springOut).start()
++            }
++        }
+         setOnClickListener { onBackClick?.invoke() }
+     }
+     private val footer = LinearLayout(context).apply {
+@@ -261,7 +270,6 @@ class CinemaSheetView(
          isFocusable = false
          clipChildren = true
          clipToPadding = true
@@ -1840,7 +1972,7 @@ index fc5555d..7120777 100644
          setPadding(dp(22), dp(20), dp(22), dp(16))
          addView(headerBlock, LayoutParams(-1, -2))
          addView(headerDivider, LayoutParams(-1, 1))
-@@ -560,7 +558,6 @@ class CinemaModalDialog(
+@@ -560,13 +568,12 @@ class CinemaModalDialog(
          orientation = LinearLayout.VERTICAL
          isClickable = true
          setPadding(dp(28), dp(24), dp(28), dp(22))
@@ -1848,16 +1980,79 @@ index fc5555d..7120777 100644
      }
  
      init {
-@@ -579,8 +576,7 @@ class CinemaModalDialog(
+         setBackgroundColor(Color.argb(150, 4, 6, 10))
+         isClickable = true
+-        isFocusable = true
++        isFocusable = false
+         setOnClickListener { onSecondary() }
+ 
+         card.addView(TextView(context).apply {
+@@ -579,8 +586,8 @@ class CinemaModalDialog(
          if (message.isNotEmpty()) {
              val msgScroll = ScrollView(context).apply {
                  isVerticalScrollBarEnabled = false
 -                isVerticalFadingEdgeEnabled = !BuildConfig.IS_LITE
 -                if (!BuildConfig.IS_LITE) setFadingEdgeLength(dp(16))
 +                isVerticalFadingEdgeEnabled = false
++                isFocusable = false
                  addView(TextView(context).apply {
                      text = message
                      textSize = sp(14f)
+@@ -601,6 +608,7 @@ class CinemaModalDialog(
+                 setTextColor(TvStyle.ink)
+                 textSize = sp(14.5f)
+                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
++                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                 setSingleLine()
+                 setPadding(dp(14), dp(12), dp(14), dp(12))
+                 background = StateListDrawable().apply {
+@@ -623,10 +631,11 @@ class CinemaModalDialog(
+             gravity = Gravity.END or Gravity.CENTER_VERTICAL
+         }
+ 
+-        if (extraLabel != null && onExtra != null) {
+-            val extraBtn = modalButton(extraLabel, primary = false) { onExtra() }
+-            btnRow.addView(extraBtn, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+-        }
++        val extraBtn = if (extraLabel != null && onExtra != null) {
++            modalButton(extraLabel, primary = false) { onExtra() }.also {
++                btnRow.addView(it, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
++            }
++        } else null
+         val secBtn = if (secondaryLabel != null) {
+             modalButton(secondaryLabel, primary = false) { onSecondary() }.also {
+                 btnRow.addView(it, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+@@ -638,6 +647,30 @@ class CinemaModalDialog(
+             onPrimary(value)
+         }
+         btnRow.addView(priBtn, LinearLayout.LayoutParams(-2, -2))
++        val buttons = listOfNotNull(extraBtn, secBtn, priBtn)
++        buttons.forEachIndexed { idx, btn ->
++            btn.nextFocusLeftId = buttons[(idx - 1).coerceAtLeast(0)].id
++            btn.nextFocusRightId = buttons[(idx + 1).coerceAtMost(buttons.lastIndex)].id
++            inputField?.let { btn.nextFocusUpId = it.id }
++            btn.nextFocusDownId = btn.id
++        }
++        inputField?.let { edit ->
++            val defaultBtn = secBtn ?: priBtn
++            edit.nextFocusDownId = defaultBtn.id
++            edit.nextFocusUpId = edit.id
++            edit.setOnEditorActionListener { _, actionId, _ ->
++                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
++                    priBtn.requestFocus()
++                    true
++                } else false
++            }
++            edit.setOnKeyListener { _, keyCode, event ->
++                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
++                    defaultBtn.requestFocus()
++                    true
++                } else false
++            }
++        }
+         card.addView(btnRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+ 
+         val extraScale = (TvStyle.fontScale(context) - 1f).coerceIn(0f, 1f)
 diff --git a/app/src/main/res/values-v21/styles.xml b/app/src/main/res/values-v21/styles.xml
 index 96cdb56..6e1c2c7 100644
 --- a/app/src/main/res/values-v21/styles.xml
