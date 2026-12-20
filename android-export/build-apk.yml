@@ -48,13 +48,18 @@ jobs:
 
       - name: Setup Persistent Debug Keystore
         run: |
-          mkdir -p "$HOME/.android"
+          mkdir -p "$HOME/.android" "$GITHUB_WORKSPACE/.signing-debug"
+          KEYSTORE_PATH="$GITHUB_WORKSPACE/.signing-debug/debug.keystore"
           if [ -n "${{ secrets.SWIFTTV_DEBUG_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.SWIFTTV_DEBUG_KEYSTORE_BASE64 }}" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "${{ secrets.SWIFTTV_DEBUG_KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
           else
-            cp -f "$GITHUB_WORKSPACE/android-export/swifttv-debug.keystore" "$HOME/.android/debug.keystore"
+            cp -f "$GITHUB_WORKSPACE/android-export/swifttv-debug.keystore" "$KEYSTORE_PATH"
           fi
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
+          cp -f "$KEYSTORE_PATH" "$HOME/.android/debug.keystore"
+          EXPECTED_SHA256=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey | grep -m1 "SHA256:" | awk '{print $2}')
+          echo "EXPECTED_KEYSTORE_SHA256=${EXPECTED_SHA256}" >> "$GITHUB_ENV"
+          echo "DEBUG_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+          echo "Using persistent debug keystore SHA256: ${EXPECTED_SHA256}"
 
       - name: Build Standard and Lite APKs
         working-directory: swifttv-android
@@ -66,6 +71,11 @@ jobs:
           ./gradlew :app:assembleStandardDebug :app:assembleLiteDebug \
             -Pswifttv.versionCode="${VERSION_CODE}" \
             -Pswifttv.versionName="${VERSION_NAME}" \
+            -Pswifttv.debugKeystore="${DEBUG_KEYSTORE_PATH}" \
+            -Pswifttv.debugStorePassword=android \
+            -Pswifttv.debugKeyAlias=androiddebugkey \
+            -Pswifttv.debugKeyPassword=android \
+            -Pswifttv.debugStoreType=PKCS12 \
             --no-daemon --stacktrace
 
       - name: Organize APK Files
@@ -75,6 +85,19 @@ jobs:
           find swifttv-android/app/build/outputs/apk/standard/debug -name "*.apk" -exec cp {} build-apks/SwiftTV-Standard-Debug.apk \;
           find swifttv-android/app/build/outputs/apk/lite/debug -name "*.apk" -exec cp {} build-apks/SwiftTV-Lite-Debug.apk \;
           ls -la build-apks/
+
+      - name: Verify APK Signatures Match Persistent Keystore
+        if: success()
+        run: |
+          for apk in build-apks/SwiftTV-Standard-Debug.apk build-apks/SwiftTV-Lite-Debug.apk; do
+            ACTUAL_SHA256=$(keytool -printcert -jarfile "$apk" | grep -m1 "SHA256:" | awk '{print $2}')
+            echo "${apk} -> SHA256: ${ACTUAL_SHA256}"
+            if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_KEYSTORE_SHA256" ]; then
+              echo "::error::Signature mismatch for ${apk}! Expected ${EXPECTED_KEYSTORE_SHA256}, got ${ACTUAL_SHA256}"
+              exit 1
+            fi
+          done
+          echo "All APKs verified with persistent signing certificate!"
 
       - name: Upload Both APKs (Package)
         if: success()
