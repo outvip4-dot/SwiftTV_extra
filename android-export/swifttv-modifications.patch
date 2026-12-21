@@ -823,7 +823,7 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..8bd0dae 100644
+index ecfa375..8a7efdb 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -17,6 +17,8 @@ import android.view.KeyEvent
@@ -859,7 +859,24 @@ index ecfa375..8bd0dae 100644
          blurEngine = CinemaBlurEngine(this)
  
          root = object : FrameLayout(this) {
-@@ -181,9 +184,15 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -146,12 +149,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+         video = if (TvStyle.lightweight(this)) {
+             PlayerView(this).apply {
+                 useController = false
+-                setKeepContentOnPlayerReset(false)
++                setKeepContentOnPlayerReset(true)
++                setShutterBackgroundColor(Color.TRANSPARENT)
+                 isFocusable = false
+             }
+         } else {
+             (LayoutInflater.from(this).inflate(R.layout.player_texture_view, root, false) as PlayerView).apply {
+-                setKeepContentOnPlayerReset(false)
++                setKeepContentOnPlayerReset(true)
++                setShutterBackgroundColor(Color.TRANSPARENT)
+             }
+         }
+         blurEngine.attach(video)
+@@ -181,9 +186,15 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              visibility = View.GONE
              clipChildren = false
              clipToPadding = false
@@ -877,7 +894,7 @@ index ecfa375..8bd0dae 100644
                      insets
                  }
              }
-@@ -199,6 +208,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -199,6 +210,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          })
  
          setContentView(root)
@@ -892,7 +909,7 @@ index ecfa375..8bd0dae 100644
          onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
              override fun handleOnBackPressed() { handleBack() }
          })
-@@ -257,11 +274,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -257,11 +276,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
          backgrounded = false
          if (controller == null) {
@@ -927,7 +944,7 @@ index ecfa375..8bd0dae 100644
                  showPairing(export = overlayMode == "export", onboarding = start == null && overlayMode == "pair")
              } else if (start == null) {
                  showPairing(onboarding = true)
-@@ -283,6 +322,49 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -283,6 +324,49 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          blurEngine.syncState()
      }
  
@@ -977,7 +994,7 @@ index ecfa375..8bd0dae 100644
      override fun onResume() {
          super.onResume()
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
-@@ -304,6 +386,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -304,6 +388,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          backgrounded = true
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          startupSourceDialog = null
@@ -986,7 +1003,7 @@ index ecfa375..8bd0dae 100644
          blurEngine.stop()
          controller?.stopProbe(false)
          closeSession()
-@@ -312,14 +396,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -312,14 +398,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onDestroy() {
@@ -1015,7 +1032,7 @@ index ecfa375..8bd0dae 100644
          super.onDestroy()
      }
  
-@@ -343,7 +434,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -343,7 +436,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          onExtra: (() -> Unit)? = null,
          onPrimary: (String) -> Boolean
      ) {
@@ -1024,7 +1041,7 @@ index ecfa375..8bd0dae 100644
          modalHost.removeAllViews()
          modalHost.visibility = View.VISIBLE
          val dialog = CinemaModalDialog(
-@@ -373,10 +464,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -373,10 +466,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          modalHost.visibility = View.GONE
          val restore = priorModalFocus
          priorModalFocus = null
@@ -1046,7 +1063,7 @@ index ecfa375..8bd0dae 100644
          }
          blurEngine.syncState()
      }
-@@ -405,6 +503,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -405,6 +505,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          overlay.isClickable = false
          overlay.removeAllViews(); overlay.visibility = View.VISIBLE; overlayMode = mode
          landing.visibility = View.GONE
@@ -1057,7 +1074,7 @@ index ecfa375..8bd0dae 100644
          hud.visibility = View.GONE
          blurEngine.syncState()
      }
-@@ -442,9 +544,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -442,9 +546,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              versionName = BuildConfig.VERSION_NAME,
              subscriptionCount = snap.subscriptions.size,
              totalChannels = availableChannels().size,
@@ -1069,7 +1086,7 @@ index ecfa375..8bd0dae 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +633,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +635,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -1077,7 +1094,7 @@ index ecfa375..8bd0dae 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +648,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +650,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -1085,7 +1102,7 @@ index ecfa375..8bd0dae 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +731,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -625,6 +733,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  controller?.tune(channel, explicitRetry = true)
              }
  
@@ -1096,7 +1113,7 @@ index ecfa375..8bd0dae 100644
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -685,9 +795,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -685,9 +797,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              when (previous.mode) {
                  "channels" -> showChannels(restore = true)
                  "options" -> showOptions(availableChannels().firstOrNull { it.id == previous.channelId } ?: controller?.current)
@@ -1108,7 +1125,7 @@ index ecfa375..8bd0dae 100644
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +927,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +929,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -1174,7 +1191,7 @@ index ecfa375..8bd0dae 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +993,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +995,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -1294,7 +1311,7 @@ index ecfa375..8bd0dae 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1011,7 +1245,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1247,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              gravity = Gravity.CENTER_VERTICAL
              isClickable = true
              setPadding(dp(42), dp(32), dp(42), dp(32))
@@ -1302,7 +1319,7 @@ index ecfa375..8bd0dae 100644
          }
          val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
          overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-@@ -1098,11 +1331,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1333,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -1319,7 +1336,7 @@ index ecfa375..8bd0dae 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1357,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1359,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -1334,7 +1351,7 @@ index ecfa375..8bd0dae 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1549,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1551,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -1343,7 +1360,7 @@ index ecfa375..8bd0dae 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1327,7 +1573,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1327,7 +1575,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              probeLabel = panel.addInfoBlock("准备开始检测…", ink)
              panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
                  controller?.stopProbe(); closeOverlay()
@@ -1353,7 +1370,7 @@ index ecfa375..8bd0dae 100644
              controller?.startProbe(channels)
              true
          }
-@@ -1392,6 +1639,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1392,6 +1641,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1417,10 +1434,18 @@ index 41776e6..5da7ef2 100644
  
      companion object {
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..c5fc30e 100644
+index 651acfc..499aea6 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-@@ -21,19 +21,26 @@ import androidx.media3.common.PlaybackException
+@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
+ import android.content.Context
+ import android.content.Intent
+ import android.content.IntentFilter
++import android.graphics.Color
+ import android.net.ConnectivityManager
+ import android.net.NetworkCapabilities
+ import android.os.Build
+@@ -21,19 +22,26 @@ import androidx.media3.common.PlaybackException
  import androidx.media3.common.Player
  import androidx.media3.common.Timeline
  import androidx.media3.common.Tracks
@@ -1447,7 +1472,7 @@ index 651acfc..c5fc30e 100644
  import androidx.media3.ui.PlayerView
  import okhttp3.Call
  import java.net.Inet6Address
-@@ -188,24 +195,50 @@ class PlaybackController(
+@@ -188,24 +196,50 @@ class PlaybackController(
              DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                  DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
          )
@@ -1505,7 +1530,7 @@ index 651acfc..c5fc30e 100644
              setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
              setHandleAudioBecomingNoisy(true)
          }
-@@ -244,7 +277,10 @@ class PlaybackController(
+@@ -244,7 +278,10 @@ class PlaybackController(
      private var lastFirstFrameMs = 0L
      private var closed = false
      private var warmCall: Call? = null
@@ -1516,7 +1541,7 @@ index 651acfc..c5fc30e 100644
      private var cancelRace: (() -> Unit)? = null
      private var pendingTune: Runnable? = null
      private var pendingReconnect: Runnable? = null
-@@ -255,10 +291,12 @@ class PlaybackController(
+@@ -255,10 +292,12 @@ class PlaybackController(
      val probing: Boolean get() = probeIndex >= 0
      var onInternetRestored: (() -> Unit)? = null
  
@@ -1529,7 +1554,7 @@ index 651acfc..c5fc30e 100644
          handler.post {
              if (!closed && exhausted && current != null && !probing && hasInternet()) {
                  onInternetRestored?.invoke()
-@@ -278,21 +316,31 @@ class PlaybackController(
+@@ -278,21 +317,31 @@ class PlaybackController(
      }
  
      fun hasGlobalIpv6(): Boolean {
@@ -1568,10 +1593,17 @@ index 651acfc..c5fc30e 100644
      private fun isGlobalUnicastIpv6(addr: java.net.InetAddress): Boolean =
          addr is Inet6Address &&
              !addr.isLoopbackAddress &&
-@@ -302,6 +350,68 @@ class PlaybackController(
+@@ -302,6 +351,75 @@ class PlaybackController(
              (addr.address[0].toInt() and 0xfe) != 0xfc
  
      fun effectiveRoutingMode(): RoutingMode = RoutingMode.read(context)
++    private fun setHoldFrameEnabled(enabled: Boolean) {
++        runCatching {
++            view.setKeepContentOnPlayerReset(enabled)
++            view.setShutterBackgroundColor(if (enabled) Color.TRANSPARENT else Color.BLACK)
++        }
++    }
++
 +    private fun findContentFrame(): AspectRatioFrameLayout? {
 +        val byId = view.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame) as? AspectRatioFrameLayout
 +        if (byId != null) return byId
@@ -1637,7 +1669,7 @@ index 651acfc..c5fc30e 100644
  
      fun tune(
          channel: Channel,
-@@ -319,6 +429,7 @@ class PlaybackController(
+@@ -319,6 +437,7 @@ class PlaybackController(
          }
          finishSource()
          warmCall?.cancel()
@@ -1645,7 +1677,7 @@ index 651acfc..c5fc30e 100644
          current = channel
          exhausted = false
          streamSpec = StreamSpec()
-@@ -341,7 +452,7 @@ class PlaybackController(
+@@ -341,7 +460,7 @@ class PlaybackController(
  
      fun tuneDebounced(channel: Channel, requestedTime: Long) {
          pendingTune?.let { handler.removeCallbacks(it) }
@@ -1654,7 +1686,26 @@ index 651acfc..c5fc30e 100644
      }
  
      private fun cancelPending() {
-@@ -427,8 +538,6 @@ class PlaybackController(
+@@ -354,7 +473,9 @@ class PlaybackController(
+         if (queueIndex >= queue.size) {
+             exhausted = true
+             finishSource()
++            setHoldFrameEnabled(false)
+             player.stop()
++            player.clearMediaItems()
+             reportStartupSourceIssue(SystemClock.elapsedRealtime(), exhausted = true)
+             callback.onStatus(current, if (current?.sources.isNullOrEmpty()) "此频道暂无可用线路。可通过扫码或菜单更新订阅。" else "所有线路均失败。按右键重试或更新订阅。", true)
+             return
+@@ -378,7 +499,7 @@ class PlaybackController(
+         }
+ 
+         if (!probing) startupSourceCheck?.attempting()
+-        player.stop()
++        player.playWhenReady = false
+         val raceToken = UUID.randomUUID().toString()
+         switchId = raceToken
+         callback.onStatus(current, "正在并发择优 · ${batch.size} 条候选线路…")
+@@ -427,8 +548,6 @@ class PlaybackController(
              sniffCall?.cancel(); sniffCall = null
              flush()
          }
@@ -1663,15 +1714,15 @@ index 651acfc..c5fc30e 100644
          player.playWhenReady = true
          entry = next
          if (!probing) startupSourceCheck?.attempting()
-@@ -472,6 +581,7 @@ class PlaybackController(
+@@ -472,6 +591,7 @@ class PlaybackController(
          })
          if (mime != null) prepare(next, mime)
          else {
-+            player.stop()
++            player.playWhenReady = false
              val expected = switchId
              sniffCall = network.sniff(next) { result ->
                  handler.post {
-@@ -499,18 +609,31 @@ class PlaybackController(
+@@ -499,18 +619,31 @@ class PlaybackController(
          val itemBuilder = MediaItem.Builder().setUri(next.url).setMediaId(switchId)
          if (mime.isNotEmpty()) itemBuilder.setMimeType(mime)
          val item = itemBuilder.build()
@@ -1708,7 +1759,26 @@ index 651acfc..c5fc30e 100644
          player.prepare()
          player.playWhenReady = true
      }
-@@ -576,6 +699,7 @@ class PlaybackController(
+@@ -521,8 +654,7 @@ class PlaybackController(
+         val expectedChannelId = current?.id
+         Log.i("SwiftTVMetric", "startup_auto_reconnect source=" + sourceId(active.url) + " attempt=$startupReconnects reason=" + DiagnosticRedaction.message(reason))
+         sniffCall?.cancel(); sniffCall = null
+-        player.stop()
+-        player.clearMediaItems()
++        player.playWhenReady = false
+         callback.onStatus(current, "首次连接超时，正在自动重连…")
+         pendingReconnect = Runnable {
+             pendingReconnect = null
+@@ -561,7 +693,7 @@ class PlaybackController(
+                 transientReconnects++
+                 val expectedChannelId = current?.id
+                 Log.i("SwiftTVMetric", "transient_reconnect source=" + sourceId(active.url) + " playedMs=$attemptPlayedMs")
+-                player.stop()
++                player.playWhenReady = false
+                 callback.onStatus(current, "连接短暂中断，正在重连当前线路…")
+                 pendingReconnect = Runnable {
+                     pendingReconnect = null
+@@ -576,6 +708,7 @@ class PlaybackController(
      }
  
      private fun fail(message: String) {
@@ -1716,7 +1786,16 @@ index 651acfc..c5fc30e 100644
          val failedEntry = entry ?: return
          Log.w("SwiftTVMetric", "source_failed source=" + sourceId(failedEntry.url) + " error=" + DiagnosticRedaction.message(message))
          finishSource(failed = true)
-@@ -630,7 +754,7 @@ class PlaybackController(
+@@ -589,7 +722,7 @@ class PlaybackController(
+                 cooldownUntil = System.currentTimeMillis() + PlaybackRecoveryPolicy.cooldownMs(nextFailures)
+             )
+         }
+-        player.stop()
++        player.playWhenReady = false
+         callback.onStatus(current, message + "，正在切换备用线路…")
+         if (probing) nextProbe() else playQueued()
+     }
+@@ -630,7 +763,7 @@ class PlaybackController(
                      callback.onProbeProgress(probeIndex + 1, probeItems.size, current?.name.orEmpty() + " · 短时播放完成")
                      nextProbe()
                  }
@@ -1725,7 +1804,7 @@ index 651acfc..c5fc30e 100644
              }
              if (!probing && current != null && !exhausted && (entry != null || cancelRace != null)) {
                  reportStartupSourceIssue(now)
-@@ -698,6 +822,20 @@ class PlaybackController(
+@@ -698,6 +831,20 @@ class PlaybackController(
          ).firstOrNull() ?: return
          warmCall?.cancel()
          warmCall = network.warm(source)
@@ -1746,7 +1825,7 @@ index 651acfc..c5fc30e 100644
      }
  
      fun startProbe(channels: List<Channel>) {
-@@ -708,6 +846,7 @@ class PlaybackController(
+@@ -708,6 +855,7 @@ class PlaybackController(
          beforeProbeId = current?.id
          finishSource()
          warmCall?.cancel()
@@ -1754,7 +1833,7 @@ index 651acfc..c5fc30e 100644
          probeItems = items
          probeIndex = 0
          player.volume = 0f
-@@ -737,6 +876,7 @@ class PlaybackController(
+@@ -737,23 +885,29 @@ class PlaybackController(
      }
  
      fun stop() {
@@ -1762,7 +1841,13 @@ index 651acfc..c5fc30e 100644
          cancelPending()
          startupSourceCheck = null
          if (probing) stopProbe(false)
-@@ -748,12 +888,15 @@ class PlaybackController(
+         finishSource()
++        setHoldFrameEnabled(false)
+         player.stop()
++        player.clearMediaItems()
+         current = null
+         exhausted = false
+         streamSpec = StreamSpec()
          callback.onStreamSpecChanged(streamSpec)
      }
      fun close() {
@@ -1778,7 +1863,7 @@ index 651acfc..c5fc30e 100644
          runCatching {
              if (Build.VERSION.SDK_INT >= 21) {
                  networkCallback?.let { connectivity?.unregisterNetworkCallback(it) }
-@@ -764,8 +907,8 @@ class PlaybackController(
+@@ -764,8 +918,8 @@ class PlaybackController(
              legacyConnectivityReceiver?.let { context.unregisterReceiver(it) }
              legacyConnectivityReceiver = null
          }
@@ -1789,7 +1874,7 @@ index 651acfc..c5fc30e 100644
      }
      private fun classify(error: PlaybackException): String = PlaybackErrors.describe(error)
      private fun supportsHardware(format: Format): Boolean =
-@@ -773,7 +916,16 @@ class PlaybackController(
+@@ -773,7 +927,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -1806,7 +1891,7 @@ index 651acfc..c5fc30e 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-@@ -782,7 +934,9 @@ class PlaybackController(
+@@ -782,7 +945,9 @@ class PlaybackController(
                          lastAudioMime = audioGroup.getTrackFormat(i).sampleMimeType.orEmpty()
                      }
                      if (lastAudioMime.isNotEmpty()) {
@@ -1817,7 +1902,7 @@ index 651acfc..c5fc30e 100644
                      }
                  } else {
                      val unselectedMimes = tracks.groups
-@@ -795,7 +949,7 @@ class PlaybackController(
+@@ -795,7 +960,7 @@ class PlaybackController(
                          .distinct()
                      if (unselectedMimes.isNotEmpty()) {
                          val marker = "unsupported:" + unselectedMimes.joinToString(",")
@@ -1826,7 +1911,7 @@ index 651acfc..c5fc30e 100644
                      }
                  }
                  if (video != null) {
-@@ -851,13 +1005,14 @@ class PlaybackController(
+@@ -851,14 +1016,16 @@ class PlaybackController(
                  if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId != switchId) return
                  val e = entry ?: return
@@ -1840,8 +1925,10 @@ index 651acfc..c5fc30e 100644
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId != switchId) return
 +                CrashDiag.markStage(context, "")
                  firstFrame = true
++                setHoldFrameEnabled(true)
                  probeFirstFrameAt = SystemClock.elapsedRealtime()
                  val ms = probeFirstFrameAt - requestedAt
+                 val sourceMs = probeFirstFrameAt - sourceStartedAt
 diff --git a/app/src/main/java/app/swifttv/player/StartupRuntime.kt b/app/src/main/java/app/swifttv/player/StartupRuntime.kt
 index 9c3037d..83861fe 100644
 --- a/app/src/main/java/app/swifttv/player/StartupRuntime.kt
@@ -2053,6 +2140,18 @@ index fc5555d..5eb80ed 100644
          card.addView(btnRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
  
          val extraScale = (TvStyle.fontScale(context) - 1f).coerceIn(0f, 1f)
+diff --git a/app/src/main/res/layout/player_texture_view.xml b/app/src/main/res/layout/player_texture_view.xml
+index 6a92dc2..6076ab6 100644
+--- a/app/src/main/res/layout/player_texture_view.xml
++++ b/app/src/main/res/layout/player_texture_view.xml
+@@ -4,5 +4,7 @@
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+     android:focusable="false"
++    app:keep_content_on_player_reset="true"
++    app:shutter_background_color="@android:color/transparent"
+     app:surface_type="texture_view"
+     app:use_controller="false" />
 diff --git a/app/src/main/res/values-v21/styles.xml b/app/src/main/res/values-v21/styles.xml
 index 96cdb56..6e1c2c7 100644
 --- a/app/src/main/res/values-v21/styles.xml
