@@ -419,10 +419,10 @@ index ad83427..be2ce26 100644
      }
  
 diff --git a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-index 151d7a0..fd729b4 100644
+index 151d7a0..99c564b 100644
 --- a/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
 +++ b/app/src/main/java/app/swifttv/player/CinemaRibbonView.kt
-@@ -64,9 +64,11 @@ class CinemaRibbonView(
+@@ -64,14 +64,17 @@ class CinemaRibbonView(
          val versionName: String = "",
          val subscriptionCount: Int = 0,
          val totalChannels: Int = 0,
@@ -434,8 +434,17 @@ index 151d7a0..fd729b4 100644
          val startupLabel: String = "关闭",
          val fontScaleMode: FontScaleMode = FontScaleMode.STANDARD,
          val lightweight: Boolean = false,
-@@ -87,10 +89,12 @@ class CinemaRibbonView(
+         val smartLogoLookup: Boolean = true,
+         val autoRefreshSubscriptions: Boolean = true,
++        val stopOnHdmiDisconnect: Boolean = false,
+         val customEpgUrl: String = "",
+         val supports4kHevc50: Boolean = false,
+         val logoCacheBytes: Long = 0L
+@@ -85,12 +88,15 @@ class CinemaRibbonView(
+         fun onToggleLightweight(): Boolean
+         fun onToggleSmartLogoLookup(): Boolean
          fun onToggleAutoRefreshSubscriptions(): Boolean
++        fun onToggleStopOnHdmiDisconnect(): Boolean
          fun onCycleRouting(): String
          fun onCycleSwitchDirection(): String
 +        fun onCycleAspectRatio(): AspectRatioMode
@@ -447,8 +456,11 @@ index 151d7a0..fd729b4 100644
          fun onConfigureEpg()
          fun onProbeCurrentGroup()
          fun onExportDiagnostics()
-@@ -108,10 +112,12 @@ class CinemaRibbonView(
+@@ -106,12 +112,15 @@ class CinemaRibbonView(
+         override fun onToggleLightweight(): Boolean = false
+         override fun onToggleSmartLogoLookup(): Boolean = true
          override fun onToggleAutoRefreshSubscriptions(): Boolean = true
++        override fun onToggleStopOnHdmiDisconnect(): Boolean = false
          override fun onCycleRouting(): String = "自动"
          override fun onCycleSwitchDirection(): String = "自然"
 +        override fun onCycleAspectRatio(): AspectRatioMode = AspectRatioMode.FIT
@@ -460,7 +472,7 @@ index 151d7a0..fd729b4 100644
          override fun onConfigureEpg() {}
          override fun onProbeCurrentGroup() {}
          override fun onExportDiagnostics() {}
-@@ -139,6 +145,7 @@ class CinemaRibbonView(
+@@ -139,6 +148,7 @@ class CinemaRibbonView(
          fun buildModel(channel: Channel): InspectorModel?
          fun onToggleFavorite(channel: Channel): Boolean
          fun onReconnect(channel: Channel)
@@ -468,7 +480,7 @@ index 151d7a0..fd729b4 100644
          fun onTunePrevious(previous: Channel)
          fun onSelectRoute(channel: Channel, source: Entry)
          fun onProbeChannel(channel: Channel)
-@@ -148,6 +155,7 @@ class CinemaRibbonView(
+@@ -148,6 +158,7 @@ class CinemaRibbonView(
          override fun buildModel(channel: Channel): InspectorModel? = null
          override fun onToggleFavorite(channel: Channel): Boolean = false
          override fun onReconnect(channel: Channel) {}
@@ -476,7 +488,7 @@ index 151d7a0..fd729b4 100644
          override fun onTunePrevious(previous: Channel) {}
          override fun onSelectRoute(channel: Channel, source: Entry) {}
          override fun onProbeChannel(channel: Channel) {}
-@@ -194,8 +202,8 @@ class CinemaRibbonView(
+@@ -194,8 +205,8 @@ class CinemaRibbonView(
      }
      private val catScroll = ScrollView(context).apply {
          isVerticalScrollBarEnabled = false
@@ -487,7 +499,7 @@ index 151d7a0..fd729b4 100644
          overScrollMode = OVER_SCROLL_NEVER
          isFocusable = false
          clipToPadding = true
-@@ -262,16 +270,16 @@ class CinemaRibbonView(
+@@ -262,16 +273,16 @@ class CinemaRibbonView(
      val channelGallery = RecyclerView(context).apply {
          id = View.generateViewId()
          layoutManager = layoutMgr
@@ -508,7 +520,7 @@ index 151d7a0..fd729b4 100644
          contentDescription = "左侧双栏频道列表"
      }
  
-@@ -297,8 +305,7 @@ class CinemaRibbonView(
+@@ -297,8 +308,7 @@ class CinemaRibbonView(
      }
      private val settingsScroll = AnchoredScrollView().apply {
          isVerticalScrollBarEnabled = false
@@ -518,7 +530,7 @@ index 151d7a0..fd729b4 100644
          overScrollMode = OVER_SCROLL_NEVER
          isFocusable = false
          clipChildren = true
-@@ -315,8 +322,7 @@ class CinemaRibbonView(
+@@ -315,8 +325,7 @@ class CinemaRibbonView(
      }
      private val inspectorScroll = AnchoredScrollView().apply {
          isVerticalScrollBarEnabled = false
@@ -528,7 +540,7 @@ index 151d7a0..fd729b4 100644
          overScrollMode = OVER_SCROLL_NEVER
          isFocusable = false
          clipChildren = true
-@@ -358,12 +364,11 @@ class CinemaRibbonView(
+@@ -358,12 +367,11 @@ class CinemaRibbonView(
      private val footerBar = LinearLayout(context).apply {
          orientation = LinearLayout.HORIZONTAL
          gravity = Gravity.CENTER_VERTICAL
@@ -542,7 +554,7 @@ index 151d7a0..fd729b4 100644
          clipChildren = true
          clipToPadding = true
          addView(columnsRow, LinearLayout.LayoutParams(-1, 0, 1f))
-@@ -442,6 +447,9 @@ class CinemaRibbonView(
+@@ -442,6 +450,9 @@ class CinemaRibbonView(
                  inspectorActions.buildModel(currentInspected)?.let { renderInspectorPane(it) }
              } else {
                  showGroup()
@@ -552,7 +564,7 @@ index 151d7a0..fd729b4 100644
              }
          } else if (settingsMode) {
              renderSettingsPane()
-@@ -682,9 +690,10 @@ class CinemaRibbonView(
+@@ -682,9 +693,10 @@ class CinemaRibbonView(
                  setTextColor(TvStyle.muted)
                  includeFontPadding = false
                  maxLines = 1
@@ -564,7 +576,7 @@ index 151d7a0..fd729b4 100644
              })
          }
      }
-@@ -750,6 +759,7 @@ class CinemaRibbonView(
+@@ -750,6 +762,7 @@ class CinemaRibbonView(
      }
  
      fun renderSettingsPane() {
@@ -572,7 +584,7 @@ index 151d7a0..fd729b4 100644
          val m = settingsModelProvider()
          headerTitle.text = "设置"
          positionReadout.text = "v${m.versionName}"
-@@ -809,6 +819,9 @@ class CinemaRibbonView(
+@@ -809,6 +822,9 @@ class CinemaRibbonView(
  
          // 3. Playback & Hardware
          addSettingsSectionLabel("播放与解码")
@@ -582,7 +594,23 @@ index 151d7a0..fd729b4 100644
          addSettingsRow(settingsSegmentRow(TvGlyph.ROUTE, "优先路由策略", "IPv4 / IPv6 与并发择优", m.routingLabel, focusKey = "routing") {
              settingsActions.onCycleRouting()
          }, backOnLeft = false)
-@@ -845,6 +858,12 @@ class CinemaRibbonView(
+@@ -818,6 +834,15 @@ class CinemaRibbonView(
+         addSettingsRow(settingsActionRow(TvGlyph.POWER, "开机自动看直播", m.startupLabel, focusKey = "startup") { _, _ ->
+             settingsActions.onOpenStartupSettings()
+         })
++        addSettingsRow(settingsSwitchRow(
++            TvGlyph.POWER,
++            "HDMI 断开时停止拉流",
++            "关电视断开 HDMI 后 6 秒停流，重连自动恢复",
++            m.stopOnHdmiDisconnect,
++            focusKey = "hdmi_stop"
++        ) {
++            settingsActions.onToggleStopOnHdmiDisconnect()
++        })
+         addSettingsRow(settingsActionRow(
+             TvGlyph.CHIP,
+             "本机硬件解码能力",
+@@ -845,6 +870,12 @@ class CinemaRibbonView(
              "共 ${m.subscriptionCount} 个源 · ${m.totalChannels} 个频道",
              focusKey = "subs"
          ) { _, _ -> settingsActions.onOpenSubscriptions() })
@@ -595,7 +623,7 @@ index 151d7a0..fd729b4 100644
          addSettingsRow(settingsActionRow(
              TvGlyph.GUIDE,
              "XMLTV 节目单地址",
-@@ -870,6 +889,9 @@ class CinemaRibbonView(
+@@ -870,6 +901,9 @@ class CinemaRibbonView(
          ) { _, _ ->
              settingsActions.onShowAboutInfo()
          })
@@ -605,7 +633,7 @@ index 151d7a0..fd729b4 100644
      }
  
      fun openChannelInspector(channel: Channel): Boolean {
-@@ -970,6 +992,17 @@ class CinemaRibbonView(
+@@ -970,6 +1004,17 @@ class CinemaRibbonView(
          attachInspectorBackToChannelsOnLeft(reconnectRow)
          inspectorContent.addView(reconnectRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
  
@@ -623,7 +651,7 @@ index 151d7a0..fd729b4 100644
          model.previousChannel?.let { prev ->
              val prevRow = settingsActionRow(
                  TvGlyph.PLAYBACK,
-@@ -1270,6 +1303,8 @@ class CinemaRibbonView(
+@@ -1270,6 +1315,8 @@ class CinemaRibbonView(
          subtitle: String,
          initialValue: String,
          focusKey: String? = null,
@@ -632,7 +660,7 @@ index 151d7a0..fd729b4 100644
          onCycle: () -> String
      ): LinearLayout {
          val pill = TextView(context).apply {
-@@ -1287,6 +1322,8 @@ class CinemaRibbonView(
+@@ -1287,6 +1334,8 @@ class CinemaRibbonView(
              subtitle = subtitle,
              trailing = pill,
              focusKey = focusKey,
@@ -641,7 +669,7 @@ index 151d7a0..fd729b4 100644
              onTrailingFocus = { focused ->
                  pill.setTextColor(if (focused) TvStyle.inkOnPorcelain else TvStyle.ink)
                  pill.background = TvStyle.badge(context, onPorcelain = focused)
-@@ -1433,12 +1470,39 @@ class CinemaRibbonView(
+@@ -1433,12 +1482,39 @@ class CinemaRibbonView(
  
      private fun focusSettingsKey(key: String?) {
          settingsScroll.post {
@@ -823,10 +851,24 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..8a7efdb 100644
+index ecfa375..c8e967e 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
-@@ -17,6 +17,8 @@ import android.view.KeyEvent
+@@ -1,8 +1,13 @@
+ package app.swifttv.player
+ 
+ import android.annotation.SuppressLint
++import android.content.BroadcastReceiver
++import android.content.Context
+ import android.content.Intent
++import android.content.IntentFilter
+ import android.graphics.Bitmap
++import android.media.AudioDeviceInfo
++import android.media.AudioManager
+ import android.graphics.Color
+ import android.graphics.Typeface
+ import android.net.ConnectivityManager
+@@ -17,6 +22,8 @@ import android.view.KeyEvent
  import android.view.LayoutInflater
  import android.view.View
  import android.view.ViewGroup
@@ -835,7 +877,15 @@ index ecfa375..8a7efdb 100644
  import android.view.WindowManager
  import android.widget.Button
  import android.widget.FrameLayout
-@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -26,6 +33,7 @@ import android.widget.TextView
+ import androidx.activity.ComponentActivity
+ import androidx.activity.OnBackPressedCallback
+ import androidx.activity.result.contract.ActivityResultContracts
++import androidx.core.content.ContextCompat
+ import androidx.core.view.isNotEmpty
+ import androidx.core.view.isVisible
+ import androidx.media3.common.util.UnstableApi
+@@ -90,11 +98,41 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private var startupAutoRefreshAttempted = false
      private var pendingPushB64: String? = null
      private var startupSourceDialog: View? = null
@@ -843,7 +893,41 @@ index ecfa375..8a7efdb 100644
  
      private val numberPad = ChannelNumberPad()
      private val commitNumberRunnable = Runnable { commitNumberSelection() }
-@@ -129,7 +132,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     private val hideHud = Runnable { hud.hideAnimated() }
+ 
++    private var hdmiReceiverRegistered = false
++    private var hdmiAudioConnected: Boolean? = null
++    private var hdmiVendorConnected: Boolean? = null
++    private var hdmiPaused = false
++    private var hdmiPausedChannelId: String? = null
++    private val hdmiDisconnectRunnable = Runnable { pauseForHdmiDisconnect() }
++    private val hdmiReceiver = object : BroadcastReceiver() {
++        override fun onReceive(context: Context, intent: Intent) {
++            if (!TvStyle.stopOnHdmiDisconnect(this@MainActivity)) return
++            when (intent.action) {
++                ACTION_HDMI_AUDIO_PLUG -> {
++                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
++                    if (!intent.hasExtra(EXTRA_AUDIO_PLUG_STATE)) return
++                    val connected = intent.getIntExtra(EXTRA_AUDIO_PLUG_STATE, -1) == 1
++                    val prev = hdmiAudioConnected
++                    hdmiAudioConnected = connected
++                    handleHdmiStateChange(prev, connected)
++                }
++                ACTION_HDMI_PLUGGED -> {
++                    if (!intent.hasExtra("state")) return
++                    val connected = intent.getBooleanExtra("state", true)
++                    val prev = hdmiVendorConnected
++                    hdmiVendorConnected = connected
++                    handleHdmiStateChange(prev, connected)
++                }
++            }
++        }
++    }
++
+     @Volatile private var session = 0
+     @Volatile private var preview: ImportPreview? = null
+     private var sessionExpiry: Runnable? = null
+@@ -129,7 +167,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          startupRejected = !StartupRuntime.acceptsEntry(this, intent)
          if (startupRejected) { finish(); return }
          window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -851,7 +935,7 @@ index ecfa375..8a7efdb 100644
          store = CatalogStore(this)
          codecProfile = HardwareCodecProbe.profile(this)
          isolatedTestMode = BuildConfig.DEBUG && intent.getBooleanExtra("isolatedTestMode", false)
-@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -137,6 +174,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          network = Network(cacheDir)
          artwork = ChannelLogos(this, network)
          epg = EpgRepository(this, network)
@@ -859,7 +943,7 @@ index ecfa375..8a7efdb 100644
          blurEngine = CinemaBlurEngine(this)
  
          root = object : FrameLayout(this) {
-@@ -146,12 +149,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -146,12 +184,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          video = if (TvStyle.lightweight(this)) {
              PlayerView(this).apply {
                  useController = false
@@ -876,25 +960,25 @@ index ecfa375..8a7efdb 100644
              }
          }
          blurEngine.attach(video)
-@@ -181,9 +186,15 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -181,9 +221,15 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              visibility = View.GONE
              clipChildren = false
              clipToPadding = false
 -            if (Build.VERSION.SDK_INT >= 20) {
 +            if (Build.VERSION.SDK_INT >= 28) {
-                 setOnApplyWindowInsetsListener { view, insets ->
--                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
++                setOnApplyWindowInsetsListener { view, insets ->
 +                    val cutout = insets.displayCutout
 +                    view.setPadding(cutout?.safeInsetLeft ?: 0, 0, cutout?.safeInsetRight ?: 0, 0)
 +                    insets
 +                }
 +            } else if (Build.VERSION.SDK_INT >= 20) {
-+                setOnApplyWindowInsetsListener { view, insets ->
+                 setOnApplyWindowInsetsListener { view, insets ->
+-                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
 +                    view.setPadding(0, 0, 0, 0)
                      insets
                  }
              }
-@@ -199,6 +210,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -199,6 +245,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          })
  
          setContentView(root)
@@ -909,7 +993,7 @@ index ecfa375..8a7efdb 100644
          onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
              override fun handleOnBackPressed() { handleBack() }
          })
-@@ -257,11 +276,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -257,11 +311,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
          backgrounded = false
          if (controller == null) {
@@ -944,7 +1028,11 @@ index ecfa375..8a7efdb 100644
                  showPairing(export = overlayMode == "export", onboarding = start == null && overlayMode == "pair")
              } else if (start == null) {
                  showPairing(onboarding = true)
-@@ -283,6 +324,49 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -280,9 +356,53 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             }
+         }
+         if (pendingPushB64 != null) consumePendingPush()
++        if (TvStyle.stopOnHdmiDisconnect(this)) registerHdmiReceiver()
          blurEngine.syncState()
      }
  
@@ -994,8 +1082,11 @@ index ecfa375..8a7efdb 100644
      override fun onResume() {
          super.onResume()
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
-@@ -304,6 +388,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -302,8 +422,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+ 
+     override fun onStop() {
          backgrounded = true
++        unregisterHdmiReceiver(resetState = true)
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          startupSourceDialog = null
 +        CrashDiag.markStage(this, "")
@@ -1003,13 +1094,14 @@ index ecfa375..8a7efdb 100644
          blurEngine.stop()
          controller?.stopProbe(false)
          closeSession()
-@@ -312,14 +398,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -312,14 +435,22 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onDestroy() {
 -        ribbon?.cancelMotion()
 -        blurEngine.stop()
 -        controller?.close(); controller = null
++        unregisterHdmiReceiver(resetState = true)
 +        runCatching { ribbon?.cancelMotion() }
 +        if (::blurEngine.isInitialized) runCatching { blurEngine.stop() }
 +        runCatching { controller?.close() }
@@ -1032,7 +1124,7 @@ index ecfa375..8a7efdb 100644
          super.onDestroy()
      }
  
-@@ -343,7 +436,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -343,7 +474,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          onExtra: (() -> Unit)? = null,
          onPrimary: (String) -> Boolean
      ) {
@@ -1041,7 +1133,7 @@ index ecfa375..8a7efdb 100644
          modalHost.removeAllViews()
          modalHost.visibility = View.VISIBLE
          val dialog = CinemaModalDialog(
-@@ -373,10 +466,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -373,10 +504,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          modalHost.visibility = View.GONE
          val restore = priorModalFocus
          priorModalFocus = null
@@ -1063,7 +1155,7 @@ index ecfa375..8a7efdb 100644
          }
          blurEngine.syncState()
      }
-@@ -405,6 +505,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -405,6 +543,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          overlay.isClickable = false
          overlay.removeAllViews(); overlay.visibility = View.VISIBLE; overlayMode = mode
          landing.visibility = View.GONE
@@ -1074,7 +1166,7 @@ index ecfa375..8a7efdb 100644
          hud.visibility = View.GONE
          blurEngine.syncState()
      }
-@@ -442,9 +546,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -442,14 +584,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              versionName = BuildConfig.VERSION_NAME,
              subscriptionCount = snap.subscriptions.size,
              totalChannels = availableChannels().size,
@@ -1086,7 +1178,37 @@ index ecfa375..8a7efdb 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +635,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             smartLogoLookup = TvStyle.smartLogoLookup(this),
+             autoRefreshSubscriptions = TvStyle.autoRefreshSubscriptions(this),
++            stopOnHdmiDisconnect = TvStyle.stopOnHdmiDisconnect(this),
+             customEpgUrl = snap.customEpgUrl,
+             supports4kHevc50 = codecProfile.supports4kHevc50,
+             logoCacheBytes = artwork.cacheSizeBytes()
+@@ -520,6 +665,23 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 toast(if (next) "已开启启动时自动更新订阅" else "已关闭启动时自动更新订阅")
+                 return next
+             }
++            override fun onToggleStopOnHdmiDisconnect(): Boolean {
++                val next = !TvStyle.stopOnHdmiDisconnect(this@MainActivity)
++                TvStyle.setStopOnHdmiDisconnect(this@MainActivity, next)
++                if (next) {
++                    registerHdmiReceiver()
++                    toast("已开启 HDMI 断开自动停流（仅断开时生效）")
++                } else {
++                    val resumeId = if (hdmiPaused) hdmiPausedChannelId else null
++                    unregisterHdmiReceiver(resetState = true)
++                    if (resumeId != null) {
++                        availableChannels().firstOrNull { it.id == resumeId && it.sources.isNotEmpty() }
++                            ?.let { controller?.tune(it) }
++                    }
++                    toast("已关闭 HDMI 断开自动停流")
++                }
++                return next
++            }
+             override fun onCycleRouting(): String {
+                 RoutingMode.save(this@MainActivity, RoutingMode.read(this@MainActivity).next())
+                 availableChannels().firstOrNull { it.id == controller?.current?.id && it.sources.isNotEmpty() }?.let { controller?.tune(it) }
+@@ -529,6 +691,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -1094,7 +1216,7 @@ index ecfa375..8a7efdb 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +650,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +706,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -1102,7 +1224,7 @@ index ecfa375..8a7efdb 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +733,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -625,6 +789,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  controller?.tune(channel, explicitRetry = true)
              }
  
@@ -1113,7 +1235,7 @@ index ecfa375..8a7efdb 100644
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -685,9 +797,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -685,9 +853,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              when (previous.mode) {
                  "channels" -> showChannels(restore = true)
                  "options" -> showOptions(availableChannels().firstOrNull { it.id == previous.channelId } ?: controller?.current)
@@ -1125,7 +1247,7 @@ index ecfa375..8a7efdb 100644
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +929,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +985,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -1191,7 +1313,7 @@ index ecfa375..8a7efdb 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +995,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +1051,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -1311,7 +1433,7 @@ index ecfa375..8a7efdb 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1011,7 +1247,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1303,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              gravity = Gravity.CENTER_VERTICAL
              isClickable = true
              setPadding(dp(42), dp(32), dp(42), dp(32))
@@ -1319,7 +1441,7 @@ index ecfa375..8a7efdb 100644
          }
          val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
          overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-@@ -1098,11 +1333,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1389,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -1336,7 +1458,7 @@ index ecfa375..8a7efdb 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1359,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1415,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -1351,7 +1473,7 @@ index ecfa375..8a7efdb 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1551,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1607,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -1360,7 +1482,7 @@ index ecfa375..8a7efdb 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1327,7 +1575,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1327,7 +1631,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              probeLabel = panel.addInfoBlock("准备开始检测…", ink)
              panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
                  controller?.stopProbe(); closeOverlay()
@@ -1370,7 +1492,16 @@ index ecfa375..8a7efdb 100644
              controller?.startProbe(channels)
              true
          }
-@@ -1392,6 +1641,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1342,6 +1647,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     }
+ 
+     override fun onStatus(channel: Channel?, message: String, failed: Boolean) {
++        hdmiPaused = false
++        hdmiPausedChannelId = null
+         playbackChannelId = channel?.id
+         lastStatusMessage = message
+         playbackMark = when {
+@@ -1392,6 +1699,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1378,6 +1509,99 @@ index ecfa375..8a7efdb 100644
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          landing.visibility = View.GONE
          syncChannelCursor(channel.id)
+@@ -1608,4 +1916,92 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     private fun toast(message: String) {
+         if (::toastBanner.isInitialized) toastBanner.show(message)
+     }
++
++    private fun registerHdmiReceiver() {
++        if (hdmiReceiverRegistered || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
++        seedInitialHdmiAudioState()
++        val filter = IntentFilter().apply {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
++                addAction(ACTION_HDMI_AUDIO_PLUG)
++            }
++            addAction(ACTION_HDMI_PLUGGED)
++        }
++        runCatching {
++            ContextCompat.registerReceiver(this, hdmiReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
++            hdmiReceiverRegistered = true
++        }
++    }
++
++    private fun unregisterHdmiReceiver(resetState: Boolean) {
++        handler.removeCallbacks(hdmiDisconnectRunnable)
++        if (hdmiReceiverRegistered) {
++            runCatching { unregisterReceiver(hdmiReceiver) }
++            hdmiReceiverRegistered = false
++        }
++        if (resetState) {
++            hdmiAudioConnected = null
++            hdmiVendorConnected = null
++            hdmiPaused = false
++            hdmiPausedChannelId = null
++        }
++    }
++
++    private fun seedInitialHdmiAudioState() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || hdmiAudioConnected != null) return
++        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
++        val hasHdmi = runCatching {
++            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_HDMI }
++        }.getOrDefault(false)
++        if (hasHdmi) hdmiAudioConnected = true
++    }
++
++    private fun handleHdmiStateChange(prev: Boolean?, connected: Boolean) {
++        if (connected) {
++            handler.removeCallbacks(hdmiDisconnectRunnable)
++            if (hdmiPaused) resumeAfterHdmiReconnect()
++            return
++        }
++        // Only react on a confirmed connected -> disconnected transition to avoid false stops on phones/TVs.
++        if (prev == true) {
++            handler.removeCallbacks(hdmiDisconnectRunnable)
++            handler.postDelayed(hdmiDisconnectRunnable, HDMI_DISCONNECT_DEBOUNCE_MS)
++        }
++    }
++
++    private fun pauseForHdmiDisconnect() {
++        if (!TvStyle.stopOnHdmiDisconnect(this) || backgrounded || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
++        val cur = controller?.current ?: return
++        hdmiPausedChannelId = cur.id
++        hdmiPaused = true
++        controller?.stopProbe(false)
++        controller?.stop()
++        blurEngine.setPlaybackFrameReady(false)
++        playbackChannelId = cur.id
++        playbackMark = ChannelPlaybackMark.NONE
++        lastStatusMessage = "HDMI 已断开，已停止拉流"
++        ribbon?.updatePlayback(null, ChannelPlaybackMark.NONE)
++        renderHud(cur, lastStatusMessage, StreamSpec())
++        if (!overlay.isVisible) hud.showAnimated()
++        handler.removeCallbacks(hideHud)
++    }
++
++    private fun resumeAfterHdmiReconnect() {
++        val resumeId = hdmiPausedChannelId
++        hdmiPaused = false
++        hdmiPausedChannelId = null
++        if (backgrounded || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
++        val ctrl = controller ?: return
++        if (ctrl.current != null) return
++        val channels = availableChannels()
++        val target = channels.firstOrNull { it.id == resumeId && it.sources.isNotEmpty() }
++            ?: CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)
++        target?.let { ctrl.tune(it) }
++    }
++
++    private companion object {
++        const val HDMI_DISCONNECT_DEBOUNCE_MS = 6_000L
++        const val ACTION_HDMI_AUDIO_PLUG = "android.media.action.HDMI_AUDIO_PLUG"
++        const val EXTRA_AUDIO_PLUG_STATE = "android.media.extra.AUDIO_PLUG_STATE"
++        const val ACTION_HDMI_PLUGGED = "android.intent.action.HDMI_PLUGGED"
++    }
+ }
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
 index 41776e6..5da7ef2 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
@@ -1943,7 +2167,7 @@ index 9c3037d..83861fe 100644
  
  /** All Android integration is here; launch decisions stay in StartupPolicy for regression tests. */
 diff --git a/app/src/main/java/app/swifttv/player/TvStyle.kt b/app/src/main/java/app/swifttv/player/TvStyle.kt
-index 6f23518..7157ecc 100644
+index 6f23518..7fd2567 100644
 --- a/app/src/main/java/app/swifttv/player/TvStyle.kt
 +++ b/app/src/main/java/app/swifttv/player/TvStyle.kt
 @@ -1,7 +1,10 @@
@@ -2009,6 +2233,20 @@ index 6f23518..7157ecc 100644
          val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
          return manager.isLowRamDevice || manager.memoryClass <= 96
      }
+@@ -104,6 +135,13 @@ object TvStyle {
+         c.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit { putBoolean("autoRefreshSubscriptions", value) }
+     }
+ 
++    fun stopOnHdmiDisconnect(c: Context): Boolean =
++        c.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean("stopOnHdmiDisconnect", false)
++
++    fun setStopOnHdmiDisconnect(c: Context, value: Boolean) {
++        c.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit { putBoolean("stopOnHdmiDisconnect", value) }
++    }
++
+     /** Directional 135-degree optical crystal surface matching the SwiftTV obsidian icon (flat in Lite). */
+     fun specularSurface(
+         c: Context,
 diff --git a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt b/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
 index fc5555d..5eb80ed 100644
 --- a/app/src/main/java/app/swifttv/player/TvSubPanelView.kt
