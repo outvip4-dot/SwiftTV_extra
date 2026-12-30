@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..16794e4 100644
+index ecfa375..74ad257 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1642,7 +1642,7 @@ index ecfa375..16794e4 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1978,319 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1978,323 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1872,6 +1872,12 @@ index ecfa375..16794e4 100644
 +        // removed, then a fallback audio device added). A single "connected"
 +        // event must not cancel a pending disconnect while another signal
 +        // still says disconnected, and must not resume playback either.
++        // Resume as soon as vendor + audio are back; the display signal
++        // lags ~10s behind on this box and only delays recovery.
++        if (hdmiPaused && hdmiVendorConnected == true && hdmiAudioConnected == true) {
++            scheduleHdmiReconnect()
++            return
++        }
 +        val states = listOf(hdmiAudioConnected, hdmiVendorConnected, hdmiDisplayConnected)
 +        if (states.any { it == false }) {
 +            handler.removeCallbacks(hdmiReconnectRunnable)
@@ -1917,7 +1923,7 @@ index ecfa375..16794e4 100644
 +        playbackChannelId = cur.id
 +        playbackMark = ChannelPlaybackMark.NONE
 +        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-+        hdmiLog("pauseForHdmiDisconnect executed")
++        hdmiLog("pauseForHdmiDisconnect executed runningCalls=${network.runningCallCount()}")
 +        lastStatusMessage = "HDMI 已断开，已释放播放器 · $stamp"
 +        ribbon?.updatePlayback(null, ChannelPlaybackMark.NONE)
 +        renderHud(cur, lastStatusMessage, StreamSpec())
@@ -1929,9 +1935,7 @@ index ecfa375..16794e4 100644
 +        if (!hdmiPaused) return
 +        // A flapping signal may have scheduled this while the TV is still off:
 +        // only resume when no signal says disconnected and a display is on.
-+        val states = listOf(hdmiAudioConnected, hdmiVendorConnected, hdmiDisplayConnected)
-+        if (states.any { it == false } || !isAnyDisplayOn()) return
-+        if (hdmiHpdTrueStreak in 1..4) return
++        if (hdmiVendorConnected != true || hdmiAudioConnected != true) return
 +        val resumeId = hdmiPausedChannelId
 +        hdmiPaused = false
 +        hdmiPausedChannelId = null
@@ -1947,7 +1951,7 @@ index ecfa375..16794e4 100644
 +
 +    private companion object {
 +        const val HDMI_DISCONNECT_DEBOUNCE_MS = 3_000L
-+        const val HDMI_RECONNECT_SETTLE_MS = 1_500L
++        const val HDMI_RECONNECT_SETTLE_MS = 0L
 +        const val ACTION_HDMI_AUDIO_PLUG = "android.media.action.HDMI_AUDIO_PLUG"
 +        const val EXTRA_AUDIO_PLUG_STATE = "android.media.extra.AUDIO_PLUG_STATE"
 +        const val ACTION_HDMI_PLUGGED = "android.intent.action.HDMI_PLUGGED"
@@ -1963,7 +1967,7 @@ index ecfa375..16794e4 100644
 +    }
  }
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
-index 41776e6..ae3b7e4 100644
+index 41776e6..4f8b6b0 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
 +++ b/app/src/main/java/app/swifttv/player/Network.kt
 @@ -3,6 +3,7 @@ package app.swifttv.player
@@ -2013,7 +2017,7 @@ index 41776e6..ae3b7e4 100644
          val call = requestClient.newCall(Request.Builder().url(entry.url).header("User-Agent", USER_AGENT)
              .apply { entry.headers.forEach { (k, v) -> header(k, v) } }.build())
          call.enqueue(object : Callback {
-@@ -338,11 +345,35 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+@@ -338,11 +345,38 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
          return call
      }
  
@@ -2023,6 +2027,9 @@ index 41776e6..ae3b7e4 100644
 +            start()
 +        }
 +    }
++
++    fun runningCallCount(): Int =
++        runCatching { OkHttpCompat.dispatcher(client).runningCalls().size }.getOrDefault(-1)
 +
 +    fun cancelStreamCalls() {
 +        // Dispatcher.cancelAll() only cancels async (enqueue) calls. The
