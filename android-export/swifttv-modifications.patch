@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..da65b10 100644
+index ecfa375..b2df402 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,14 @@
@@ -1501,15 +1501,21 @@ index ecfa375..da65b10 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1628,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,12 +1628,12 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
 -                    if (controller?.current == null) {
-+                    if (controller?.current == null && !modalHost.isNotEmpty()) {
++                    if (controller?.current == null && !modalHost.isNotEmpty() && !hdmiPaused) {
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
+                         }
+-                    } else if (controller?.exhausted == true && controller?.probing != true) {
++                    } else if (controller?.exhausted == true && controller?.probing != true && !hdmiPaused) {
+                         channels.firstOrNull { it.id == controller?.current?.id && it.sources.isNotEmpty() }?.let { controller?.tune(it, explicitRetry = true) }
+                     }
+                 }
 @@ -1327,7 +1652,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              probeLabel = panel.addInfoBlock("准备开始检测…", ink)
              panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
@@ -1704,7 +1710,7 @@ index ecfa375..da65b10 100644
 +    }
  }
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
-index 41776e6..5da7ef2 100644
+index 41776e6..0864d11 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
 +++ b/app/src/main/java/app/swifttv/player/Network.kt
 @@ -3,6 +3,7 @@ package app.swifttv.player
@@ -1743,15 +1749,35 @@ index 41776e6..5da7ef2 100644
          .build()
  
      // Dedicated bounded fast client for channel logo downloads so dead hosts never stall UI scrolling.
-@@ -339,10 +344,10 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+@@ -309,7 +314,9 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+     fun warm(entry: Entry): Call? {
+         if (!SourceRoutes.isHttpFamily(entry.url)) return null
+         val path = runCatching { httpUri(entry.url).path.orEmpty() }.getOrDefault("")
+-        if (path.endsWith(".ts", true) || path.endsWith(".flv", true)) return null
++        if (path.endsWith(".ts", true) || path.endsWith(".flv", true) ||
++            path.contains("/udp/", true) || path.contains("/rtp/", true)
++        ) return null
+         val call = requestClient.newCall(Request.Builder().url(entry.url).header("User-Agent", USER_AGENT)
+             .apply { entry.headers.forEach { (k, v) -> header(k, v) } }.build())
+         call.enqueue(object : Callback {
+@@ -338,11 +345,19 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+         return call
      }
  
++    fun cancelStreamCalls() {
++        runCatching { OkHttpCompat.dispatcher(probeClient).cancelAll() }
++        runCatching { OkHttpCompat.dispatcher(requestClient).cancelAll() }
++        runCatching { OkHttpCompat.dispatcher(client).cancelAll() }
++        runCatching { OkHttpCompat.connectionPool(client).evictAll() }
++    }
++
      fun close() {
 -        OkHttpCompat.dispatcher(probeClient).cancelAll()
 -        OkHttpCompat.dispatcher(client).cancelAll()
 -        OkHttpCompat.connectionPool(client).evictAll()
 -        OkHttpCompat.cache(requestClient)?.close()
 +        runCatching { OkHttpCompat.dispatcher(probeClient).cancelAll() }
++        runCatching { OkHttpCompat.dispatcher(requestClient).cancelAll() }
 +        runCatching { OkHttpCompat.dispatcher(client).cancelAll() }
 +        runCatching { OkHttpCompat.connectionPool(client).evictAll() }
 +        runCatching { OkHttpCompat.cache(requestClient)?.close() }
@@ -1759,7 +1785,7 @@ index 41776e6..5da7ef2 100644
  
      companion object {
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..499aea6 100644
+index 651acfc..fa05e6a 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
 @@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
@@ -2021,7 +2047,7 @@ index 651acfc..499aea6 100644
              reportStartupSourceIssue(SystemClock.elapsedRealtime(), exhausted = true)
              callback.onStatus(current, if (current?.sources.isNullOrEmpty()) "此频道暂无可用线路。可通过扫码或菜单更新订阅。" else "所有线路均失败。按右键重试或更新订阅。", true)
              return
-@@ -378,7 +499,7 @@ class PlaybackController(
+@@ -378,14 +499,14 @@ class PlaybackController(
          }
  
          if (!probing) startupSourceCheck?.attempting()
@@ -2030,6 +2056,14 @@ index 651acfc..499aea6 100644
          val raceToken = UUID.randomUUID().toString()
          switchId = raceToken
          callback.onStatus(current, "正在并发择优 · ${batch.size} 条候选线路…")
+ 
+         cancelRace = network.raceProbe(batch) { winner, failures ->
+             handler.post {
+-                if (closed || switchId != raceToken) return@post
++                if (closed || current == null || switchId != raceToken) return@post
+                 cancelRace = null
+                 failures.forEach { (url, err) ->
+                     store.record(url) { st ->
 @@ -427,8 +548,6 @@ class PlaybackController(
              sniffCall?.cancel(); sniffCall = null
              flush()
@@ -2129,7 +2163,15 @@ index 651acfc..499aea6 100644
              }
              if (!probing && current != null && !exhausted && (entry != null || cancelRace != null)) {
                  reportStartupSourceIssue(now)
-@@ -698,6 +831,20 @@ class PlaybackController(
+@@ -684,6 +817,7 @@ class PlaybackController(
+     }
+ 
+     private fun warmNext() {
++        if (closed || current == null || entry == null) return
+         val channels = CatalogSelection.gateHardware(store.snapshot().channels(), codecProfile.supports4kHevc50)
+             .filter { it.sources.isNotEmpty() }
+         val index = channels.indexOfFirst { it.id == current?.id }
+@@ -698,6 +832,20 @@ class PlaybackController(
          ).firstOrNull() ?: return
          warmCall?.cancel()
          warmCall = network.warm(source)
@@ -2150,7 +2192,7 @@ index 651acfc..499aea6 100644
      }
  
      fun startProbe(channels: List<Channel>) {
-@@ -708,6 +855,7 @@ class PlaybackController(
+@@ -708,6 +856,7 @@ class PlaybackController(
          beforeProbeId = current?.id
          finishSource()
          warmCall?.cancel()
@@ -2158,15 +2200,19 @@ index 651acfc..499aea6 100644
          probeItems = items
          probeIndex = 0
          player.volume = 0f
-@@ -737,23 +885,29 @@ class PlaybackController(
+@@ -737,23 +886,34 @@ class PlaybackController(
      }
  
      fun stop() {
 +        CrashDiag.markStage(context, "")
++        switchId = ""
          cancelPending()
++        warmCall?.cancel(); warmCall = null
++        warmCallPrev?.cancel(); warmCallPrev = null
          startupSourceCheck = null
          if (probing) stopProbe(false)
          finishSource()
++        network.cancelStreamCalls()
 +        setHoldFrameEnabled(false)
          player.stop()
 +        player.clearMediaItems()
@@ -2181,14 +2227,16 @@ index 651acfc..499aea6 100644
          closed = true
          cancelPending()
          handler.removeCallbacksAndMessages(null)
-         warmCall?.cancel()
-+        warmCallPrev?.cancel()
+-        warmCall?.cancel()
++        switchId = ""
++        warmCall?.cancel(); warmCall = null
++        warmCallPrev?.cancel(); warmCallPrev = null
          finishSource()
 +        store.flushAsync()
          runCatching {
              if (Build.VERSION.SDK_INT >= 21) {
                  networkCallback?.let { connectivity?.unregisterNetworkCallback(it) }
-@@ -764,8 +918,8 @@ class PlaybackController(
+@@ -764,8 +924,8 @@ class PlaybackController(
              legacyConnectivityReceiver?.let { context.unregisterReceiver(it) }
              legacyConnectivityReceiver = null
          }
@@ -2199,7 +2247,7 @@ index 651acfc..499aea6 100644
      }
      private fun classify(error: PlaybackException): String = PlaybackErrors.describe(error)
      private fun supportsHardware(format: Format): Boolean =
-@@ -773,7 +927,16 @@ class PlaybackController(
+@@ -773,7 +933,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -2216,7 +2264,7 @@ index 651acfc..499aea6 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-@@ -782,7 +945,9 @@ class PlaybackController(
+@@ -782,7 +951,9 @@ class PlaybackController(
                          lastAudioMime = audioGroup.getTrackFormat(i).sampleMimeType.orEmpty()
                      }
                      if (lastAudioMime.isNotEmpty()) {
@@ -2227,7 +2275,7 @@ index 651acfc..499aea6 100644
                      }
                  } else {
                      val unselectedMimes = tracks.groups
-@@ -795,7 +960,7 @@ class PlaybackController(
+@@ -795,7 +966,7 @@ class PlaybackController(
                          .distinct()
                      if (unselectedMimes.isNotEmpty()) {
                          val marker = "unsupported:" + unselectedMimes.joinToString(",")
@@ -2236,7 +2284,7 @@ index 651acfc..499aea6 100644
                      }
                  }
                  if (video != null) {
-@@ -851,14 +1016,16 @@ class PlaybackController(
+@@ -851,14 +1022,16 @@ class PlaybackController(
                  if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId != switchId) return
                  val e = entry ?: return
