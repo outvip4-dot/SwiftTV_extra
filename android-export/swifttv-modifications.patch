@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..a7c5984 100644
+index ecfa375..406270a 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -925,8 +925,8 @@ index ecfa375..a7c5984 100644
 +        override fun run() {
 +            if (!hdmiPolling) return
 +            pollHdmiHpdState()
-+            if (++hdmiHeartbeatCount % 15 == 0) {
-+                hdmiLog("heartbeat paused=$hdmiPaused playing=${controller?.current != null} hpd=${readHdmiHpdState()} audio=$hdmiAudioConnected vendor=$hdmiVendorConnected display=$hdmiDisplayConnected bg=$backgrounded")
++            if (++hdmiHeartbeatCount % 5 == 0) {
++                hdmiLog("heartbeat paused=$hdmiPaused playing=${controller?.current != null} hpd=${readHdmiHpdState()} audio=$hdmiAudioConnected vendor=$hdmiVendorConnected display=$hdmiDisplayConnected bg=$backgrounded ${hdmiDiag()}")
 +            }
 +            handler.postDelayed(this, HDMI_POLL_INTERVAL_MS)
 +        }
@@ -1006,14 +1006,14 @@ index ecfa375..a7c5984 100644
              clipToPadding = false
 -            if (Build.VERSION.SDK_INT >= 20) {
 +            if (Build.VERSION.SDK_INT >= 28) {
-+                setOnApplyWindowInsetsListener { view, insets ->
+                 setOnApplyWindowInsetsListener { view, insets ->
+-                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
 +                    val cutout = insets.displayCutout
 +                    view.setPadding(cutout?.safeInsetLeft ?: 0, 0, cutout?.safeInsetRight ?: 0, 0)
 +                    insets
 +                }
 +            } else if (Build.VERSION.SDK_INT >= 20) {
-                 setOnApplyWindowInsetsListener { view, insets ->
--                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
++                setOnApplyWindowInsetsListener { view, insets ->
 +                    view.setPadding(0, 0, 0, 0)
                      insets
                  }
@@ -1484,9 +1484,9 @@ index ecfa375..a7c5984 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-                 }
-             }
-         }
++                }
++            }
++        }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -1522,10 +1522,10 @@ index ecfa375..a7c5984 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-+                }
+                 }
 +                true
-+            }
-+        }
+             }
+         }
          panel.focusFirstRow()
      }
  
@@ -1659,7 +1659,7 @@ index ecfa375..a7c5984 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1994,327 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1994,354 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1759,6 +1759,33 @@ index ecfa375..a7c5984 100644
 +            dm.registerDisplayListener(listener, handler)
 +            listener
 +        }.getOrNull()
++    }
++
++    private fun hdmiDiag(): String {
++        val sb = StringBuilder()
++        runCatching {
++            val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
++            sb.append("displays=[")
++            dm?.displays?.forEach { d -> sb.append("${d.displayId}:${d.state}:${d.name} ") }
++            sb.append("] ")
++        }
++        runCatching {
++            val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
++            sb.append("interactive=${pm?.isInteractive} ")
++        }
++        for (dir in listOf("/sys/class/amhdmitx/amhdmitx0", "/sys/class/drm/card0-HDMI-A-1", "/sys/class/switch/hdmi")) {
++            runCatching {
++                val files = java.io.File(dir).listFiles()?.sortedBy { it.name } ?: return@runCatching
++                sb.append("$dir{")
++                for (f in files) {
++                    if (!f.isFile || f.length() > 4096) continue
++                    val v = runCatching { f.readText().trim().replace("\n", "/").take(60) }.getOrNull() ?: continue
++                    sb.append("${f.name}=$v;")
++                }
++                sb.append("} ")
++            }
++        }
++        return sb.toString()
 +    }
 +
 +    private fun isAnyDisplayOn(): Boolean {
