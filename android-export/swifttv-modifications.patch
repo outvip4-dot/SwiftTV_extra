@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..022a133 100644
+index ecfa375..0f55770 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1459,9 +1459,9 @@ index ecfa375..022a133 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-                 }
-             }
-         }
++                }
++            }
++        }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -1497,10 +1497,10 @@ index ecfa375..022a133 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-+                }
+                 }
 +                true
-+            }
-+        }
+             }
+         }
          panel.focusFirstRow()
      }
  
@@ -1634,7 +1634,7 @@ index ecfa375..022a133 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1970,302 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1970,303 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1888,6 +1888,7 @@ index ecfa375..022a133 100644
 +        hdmiPaused = true
 +        // Fully release ExoPlayer (same teardown as onStop) so no HTTP/HLS/RTSP/RTMP/UDP loader can linger.
 +        controller?.stopProbe(false)
++        controller?.stop()
 +        controller?.close()
 +        controller = null
 +        network.cancelStreamCallsAsync()
@@ -1922,7 +1923,7 @@ index ecfa375..022a133 100644
 +
 +    private companion object {
 +        const val HDMI_DISCONNECT_DEBOUNCE_MS = 3_000L
-+        const val HDMI_RECONNECT_SETTLE_MS = 10_000L
++        const val HDMI_RECONNECT_SETTLE_MS = 4_000L
 +        const val ACTION_HDMI_AUDIO_PLUG = "android.media.action.HDMI_AUDIO_PLUG"
 +        const val EXTRA_AUDIO_PLUG_STATE = "android.media.extra.AUDIO_PLUG_STATE"
 +        const val ACTION_HDMI_PLUGGED = "android.intent.action.HDMI_PLUGGED"
@@ -1938,7 +1939,7 @@ index ecfa375..022a133 100644
 +    }
  }
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
-index 41776e6..74e4f18 100644
+index 41776e6..ae3b7e4 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
 +++ b/app/src/main/java/app/swifttv/player/Network.kt
 @@ -3,6 +3,7 @@ package app.swifttv.player
@@ -1988,7 +1989,7 @@ index 41776e6..74e4f18 100644
          val call = requestClient.newCall(Request.Builder().url(entry.url).header("User-Agent", USER_AGENT)
              .apply { entry.headers.forEach { (k, v) -> header(k, v) } }.build())
          call.enqueue(object : Callback {
-@@ -338,11 +345,26 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+@@ -338,11 +345,35 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
          return call
      }
  
@@ -2000,9 +2001,18 @@ index 41776e6..74e4f18 100644
 +    }
 +
 +    fun cancelStreamCalls() {
-+        runCatching { OkHttpCompat.dispatcher(probeClient).cancelAll() }
-+        runCatching { OkHttpCompat.dispatcher(requestClient).cancelAll() }
-+        runCatching { OkHttpCompat.dispatcher(client).cancelAll() }
++        // Dispatcher.cancelAll() only cancels async (enqueue) calls. The
++        // ExoPlayer OkHttp data source loads via synchronous execute(), so
++        // the live stream call must be cancelled individually or it keeps
++        // downloading after the player is released.
++        for (c in listOf(probeClient, requestClient, client)) {
++            runCatching {
++                val dispatcher = OkHttpCompat.dispatcher(c)
++                dispatcher.runningCalls().forEach { runCatching { it.cancel() } }
++                dispatcher.queuedCalls().forEach { runCatching { it.cancel() } }
++                dispatcher.cancelAll()
++            }
++        }
 +        runCatching { OkHttpCompat.connectionPool(client).evictAll() }
 +    }
 +
