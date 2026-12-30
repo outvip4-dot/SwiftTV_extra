@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..5350247 100644
+index ecfa375..aa309fc 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1486,9 +1486,9 @@ index ecfa375..5350247 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-+                }
-+            }
-+        }
+                 }
+             }
+         }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -1524,10 +1524,10 @@ index ecfa375..5350247 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-                 }
++                }
 +                true
-             }
-         }
++            }
++        }
          panel.focusFirstRow()
      }
  
@@ -1673,7 +1673,7 @@ index ecfa375..5350247 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +2001,398 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +2001,388 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1963,16 +1963,7 @@ index ecfa375..5350247 100644
 +        // event must not cancel a pending disconnect while another signal
 +        // still says disconnected, and must not resume playback either.
 +        // This TV/box pair gives no steady off signal: power off and power
-+        // on both produce a brief disconnect flap, then signals settle back
-+        // to connected. Treat flaps as a toggle: a flap while playing pauses
-+        // and latches; only a later flap while paused (TV turning back on)
-+        // may resume, once vendor + audio are back.
-+        if (hdmiPaused && hdmiVendorConnected == false &&
-+            android.os.SystemClock.elapsedRealtime() - hdmiPausedAtMs > 15_000L) {
-+            hdmiWakeFlap = true
-+            hdmiLog("wake flap detected while paused")
-+        }
-+        if (hdmiPaused && hdmiWakeFlap && hdmiVendorConnected == true && hdmiAudioConnected == true) {
++        if (hdmiPaused && hdmiVendorConnected == true && hdmiAudioConnected == true) {
 +            scheduleHdmiReconnect()
 +            return
 +        }
@@ -2039,7 +2030,6 @@ index ecfa375..5350247 100644
 +        if (!hdmiPaused) return
 +        // A flapping signal may have scheduled this while the TV is still off:
 +        // only resume when no signal says disconnected and a display is on.
-+        if (!hdmiWakeFlap) return
 +        if (hdmiVendorConnected != true || hdmiAudioConnected != true) return
 +        hdmiWakeFlap = false
 +        val resumeId = hdmiPausedChannelId
