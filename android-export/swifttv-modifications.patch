@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..b2df402 100644
+index ecfa375..5870624 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,14 @@
@@ -1212,7 +1212,18 @@ index ecfa375..b2df402 100644
              customEpgUrl = snap.customEpgUrl,
              supports4kHevc50 = codecProfile.supports4kHevc50,
              logoCacheBytes = artwork.cacheSizeBytes()
-@@ -520,6 +686,23 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -469,7 +635,9 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 }
+                 closeOverlay(animate = false)
+                 syncChannelCursor(channel.id)
+-                controller?.tune(channel)
++                hdmiPaused = false
++                hdmiPausedChannelId = null
++                ensureController().tune(channel)
+             }
+             override fun more(channel: Channel?) { showOptions(channel ?: controller?.current) }
+             override fun settings() { showSettings() }
+@@ -520,6 +688,23 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  toast(if (next) "已开启启动时自动更新订阅" else "已关闭启动时自动更新订阅")
                  return next
              }
@@ -1227,7 +1238,7 @@ index ecfa375..b2df402 100644
 +                    unregisterHdmiReceiver(resetState = true)
 +                    if (resumeId != null) {
 +                        availableChannels().firstOrNull { it.id == resumeId && it.sources.isNotEmpty() }
-+                            ?.let { controller?.tune(it) }
++                            ?.let { ensureController().tune(it) }
 +                    }
 +                    toast("已关闭 HDMI 断开自动停流")
 +                }
@@ -1236,7 +1247,7 @@ index ecfa375..b2df402 100644
              override fun onCycleRouting(): String {
                  RoutingMode.save(this@MainActivity, RoutingMode.read(this@MainActivity).next())
                  availableChannels().firstOrNull { it.id == controller?.current?.id && it.sources.isNotEmpty() }?.let { controller?.tune(it) }
-@@ -529,6 +712,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +714,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -1244,7 +1255,7 @@ index ecfa375..b2df402 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +727,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +729,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -1252,18 +1263,37 @@ index ecfa375..b2df402 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +810,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
-                 controller?.tune(channel, explicitRetry = true)
-             }
+@@ -622,19 +809,26 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
  
-+            override fun onHideChannel(channel: Channel) {
-+                hideSingleChannel(channel)
+             override fun onReconnect(channel: Channel) {
+                 closeOverlay(animate = false)
+-                controller?.tune(channel, explicitRetry = true)
++                hdmiPaused = false; hdmiPausedChannelId = null
++                ensureController().tune(channel, explicitRetry = true)
 +            }
 +
++            override fun onHideChannel(channel: Channel) {
++                hideSingleChannel(channel)
+             }
+ 
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -685,9 +874,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+-                controller?.tune(previous)
++                hdmiPaused = false; hdmiPausedChannelId = null
++                ensureController().tune(previous)
+             }
+ 
+             override fun onSelectRoute(channel: Channel, source: Entry) {
+                 closeOverlay(animate = false)
+                 store.clearCooldown(source.url)
+-                controller?.tune(channel, preferred = source)
++                hdmiPaused = false; hdmiPausedChannelId = null
++                ensureController().tune(channel, preferred = source)
+             }
+ 
+             override fun onProbeChannel(channel: Channel) {
+@@ -685,9 +879,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              when (previous.mode) {
                  "channels" -> showChannels(restore = true)
                  "options" -> showOptions(availableChannels().firstOrNull { it.id == previous.channelId } ?: controller?.current)
@@ -1275,7 +1305,7 @@ index ecfa375..b2df402 100644
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +1006,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +1011,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -1341,7 +1371,7 @@ index ecfa375..b2df402 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +1072,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +1077,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -1461,7 +1491,7 @@ index ecfa375..b2df402 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1011,7 +1324,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1329,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              gravity = Gravity.CENTER_VERTICAL
              isClickable = true
              setPadding(dp(42), dp(32), dp(42), dp(32))
@@ -1469,7 +1499,7 @@ index ecfa375..b2df402 100644
          }
          val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
          overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-@@ -1098,11 +1410,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1415,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -1486,7 +1516,7 @@ index ecfa375..b2df402 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1436,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1441,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -1501,7 +1531,7 @@ index ecfa375..b2df402 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,12 +1628,12 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,12 +1633,12 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -1516,7 +1546,7 @@ index ecfa375..b2df402 100644
                          channels.firstOrNull { it.id == controller?.current?.id && it.sources.isNotEmpty() }?.let { controller?.tune(it, explicitRetry = true) }
                      }
                  }
-@@ -1327,7 +1652,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1327,7 +1657,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              probeLabel = panel.addInfoBlock("准备开始检测…", ink)
              panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
                  controller?.stopProbe(); closeOverlay()
@@ -1526,7 +1556,7 @@ index ecfa375..b2df402 100644
              controller?.startProbe(channels)
              true
          }
-@@ -1342,6 +1668,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1342,6 +1673,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onStatus(channel: Channel?, message: String, failed: Boolean) {
@@ -1535,7 +1565,7 @@ index ecfa375..b2df402 100644
          playbackChannelId = channel?.id
          lastStatusMessage = message
          playbackMark = when {
-@@ -1392,6 +1720,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1392,6 +1725,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
@@ -1543,7 +1573,40 @@ index ecfa375..b2df402 100644
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          landing.visibility = View.GONE
          syncChannelCursor(channel.id)
-@@ -1608,4 +1937,165 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1481,7 +1815,9 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+             return
+         }
+         syncChannelCursor(target.id)
+-        controller?.tune(target)
++        hdmiPaused = false
++        hdmiPausedChannelId = null
++        ensureController().tune(target)
+     }
+ 
+     private fun handleBack() {
+@@ -1556,7 +1892,9 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 val prev = prevId?.let { id -> availableChannels().firstOrNull { it.id == id && it.sources.isNotEmpty() } }
+                 if (prev != null) {
+                     syncChannelCursor(prev.id)
+-                    controller?.tune(prev)
++                    hdmiPaused = false
++                    hdmiPausedChannelId = null
++                    ensureController().tune(prev)
+                 } else {
+                     toast("暂无可回看的上一频道")
+                 }
+@@ -1589,7 +1927,9 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+                 renderHud(target, "即将切换…", StreamSpec())
+                 hud.showAnimated()
+                 handler.removeCallbacks(hideHud)
+-                controller?.tuneDebounced(target, now)
++                hdmiPaused = false
++                hdmiPausedChannelId = null
++                ensureController().tuneDebounced(target, now)
+                 return true
+             }
+             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
+@@ -1608,4 +1948,171 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1668,6 +1731,9 @@ index ecfa375..b2df402 100644
 +        handler.postDelayed(hdmiReconnectRunnable, HDMI_RECONNECT_SETTLE_MS)
 +    }
 +
++    private fun ensureController(): PlaybackController =
++        controller ?: PlaybackController(this, store, network, video, this).also { controller = it }
++
 +    private fun pauseForHdmiDisconnect() {
 +        if (!TvStyle.stopOnHdmiDisconnect(this) || backgrounded || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
 +        handler.removeCallbacks(hdmiReconnectRunnable)
@@ -1675,12 +1741,16 @@ index ecfa375..b2df402 100644
 +        CrashDiag.markStage(this, "")
 +        hdmiPausedChannelId = cur.id
 +        hdmiPaused = true
++        // Fully release ExoPlayer (same teardown as onStop) so no HTTP/HLS/RTSP/RTMP/UDP loader can linger.
 +        controller?.stopProbe(false)
-+        controller?.stop()
++        controller?.close()
++        controller = null
++        network.cancelStreamCallsAsync()
 +        blurEngine.setPlaybackFrameReady(false)
 +        playbackChannelId = cur.id
 +        playbackMark = ChannelPlaybackMark.NONE
-+        lastStatusMessage = "HDMI 已断开，已停止拉流"
++        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
++        lastStatusMessage = "HDMI 已断开，已释放播放器 · $stamp"
 +        ribbon?.updatePlayback(null, ChannelPlaybackMark.NONE)
 +        renderHud(cur, lastStatusMessage, StreamSpec())
 +        if (!overlay.isVisible) hud.showAnimated()
@@ -1693,12 +1763,11 @@ index ecfa375..b2df402 100644
 +        hdmiPaused = false
 +        hdmiPausedChannelId = null
 +        if (backgrounded || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
-+        val ctrl = controller ?: return
-+        if (ctrl.current != null) return
++        if (controller?.current != null) return
 +        val channels = availableChannels()
 +        val target = channels.firstOrNull { it.id == resumeId && it.sources.isNotEmpty() }
 +            ?: CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)
-+        target?.let { ctrl.tune(it) }
++        target?.let { ensureController().tune(it) }
 +    }
 +
 +    private companion object {
@@ -1710,7 +1779,7 @@ index ecfa375..b2df402 100644
 +    }
  }
 diff --git a/app/src/main/java/app/swifttv/player/Network.kt b/app/src/main/java/app/swifttv/player/Network.kt
-index 41776e6..0864d11 100644
+index 41776e6..74e4f18 100644
 --- a/app/src/main/java/app/swifttv/player/Network.kt
 +++ b/app/src/main/java/app/swifttv/player/Network.kt
 @@ -3,6 +3,7 @@ package app.swifttv.player
@@ -1760,10 +1829,17 @@ index 41776e6..0864d11 100644
          val call = requestClient.newCall(Request.Builder().url(entry.url).header("User-Agent", USER_AGENT)
              .apply { entry.headers.forEach { (k, v) -> header(k, v) } }.build())
          call.enqueue(object : Callback {
-@@ -338,11 +345,19 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
+@@ -338,11 +345,26 @@ class Network(cacheDir: File?, tlsConfig: TlsConfig? = runCatching { TlsTrust.cr
          return call
      }
  
++    fun cancelStreamCallsAsync() {
++        Thread({ cancelStreamCalls() }, "SwiftTV-net-cancel").apply {
++            isDaemon = true
++            start()
++        }
++    }
++
 +    fun cancelStreamCalls() {
 +        runCatching { OkHttpCompat.dispatcher(probeClient).cancelAll() }
 +        runCatching { OkHttpCompat.dispatcher(requestClient).cancelAll() }
@@ -1785,7 +1861,7 @@ index 41776e6..0864d11 100644
  
      companion object {
 diff --git a/app/src/main/java/app/swifttv/player/PlaybackController.kt b/app/src/main/java/app/swifttv/player/PlaybackController.kt
-index 651acfc..fa05e6a 100644
+index 651acfc..f45d681 100644
 --- a/app/src/main/java/app/swifttv/player/PlaybackController.kt
 +++ b/app/src/main/java/app/swifttv/player/PlaybackController.kt
 @@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
@@ -2200,7 +2276,7 @@ index 651acfc..fa05e6a 100644
          probeItems = items
          probeIndex = 0
          player.volume = 0f
-@@ -737,23 +886,34 @@ class PlaybackController(
+@@ -737,23 +886,35 @@ class PlaybackController(
      }
  
      fun stop() {
@@ -2212,10 +2288,11 @@ index 651acfc..fa05e6a 100644
          startupSourceCheck = null
          if (probing) stopProbe(false)
          finishSource()
-+        network.cancelStreamCalls()
 +        setHoldFrameEnabled(false)
++        player.playWhenReady = false
          player.stop()
 +        player.clearMediaItems()
++        network.cancelStreamCallsAsync()
          current = null
          exhausted = false
          streamSpec = StreamSpec()
@@ -2236,18 +2313,19 @@ index 651acfc..fa05e6a 100644
          runCatching {
              if (Build.VERSION.SDK_INT >= 21) {
                  networkCallback?.let { connectivity?.unregisterNetworkCallback(it) }
-@@ -764,8 +924,8 @@ class PlaybackController(
+@@ -764,8 +925,9 @@ class PlaybackController(
              legacyConnectivityReceiver?.let { context.unregisterReceiver(it) }
              legacyConnectivityReceiver = null
          }
 -        view.player = null
 -        player.release()
++        runCatching { setHoldFrameEnabled(false) }
 +        runCatching { view.player = null }
 +        runCatching { player.release() }
      }
      private fun classify(error: PlaybackException): String = PlaybackErrors.describe(error)
      private fun supportsHardware(format: Format): Boolean =
-@@ -773,7 +933,16 @@ class PlaybackController(
+@@ -773,7 +935,16 @@ class PlaybackController(
  
      init {
          view.player = player
@@ -2264,7 +2342,7 @@ index 651acfc..fa05e6a 100644
              override fun onTracksChanged(tracks: Tracks) {
                  val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
                  val audioGroup = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-@@ -782,7 +951,9 @@ class PlaybackController(
+@@ -782,7 +953,9 @@ class PlaybackController(
                          lastAudioMime = audioGroup.getTrackFormat(i).sampleMimeType.orEmpty()
                      }
                      if (lastAudioMime.isNotEmpty()) {
@@ -2275,7 +2353,7 @@ index 651acfc..fa05e6a 100644
                      }
                  } else {
                      val unselectedMimes = tracks.groups
-@@ -795,7 +966,7 @@ class PlaybackController(
+@@ -795,7 +968,7 @@ class PlaybackController(
                          .distinct()
                      if (unselectedMimes.isNotEmpty()) {
                          val marker = "unsupported:" + unselectedMimes.joinToString(",")
@@ -2284,7 +2362,7 @@ index 651acfc..fa05e6a 100644
                      }
                  }
                  if (video != null) {
-@@ -851,14 +1022,16 @@ class PlaybackController(
+@@ -851,14 +1024,16 @@ class PlaybackController(
                  if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
                  if (eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId != switchId) return
                  val e = entry ?: return
