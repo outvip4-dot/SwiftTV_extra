@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..9d0d907 100644
+index ecfa375..f714473 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1659,7 +1659,7 @@ index ecfa375..9d0d907 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1994,373 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1994,386 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1796,6 +1796,19 @@ index ecfa375..9d0d907 100644
 +                }
 +            }
 +        }
++        runCatching {
++            val mgr = getSystemService("hdmi_control")
++            val client = mgr?.javaClass?.getMethod("getPlaybackClient")?.invoke(mgr)
++            if (client != null) {
++                val cbCls = Class.forName("android.hardware.hdmi.HdmiPlaybackClient\$DisplayStatusCallback")
++                val proxy = java.lang.reflect.Proxy.newProxyInstance(cbCls.classLoader, arrayOf(cbCls)) { _, m, args ->
++                    hdmiLog("cecDisplayStatus ${m.name} ${args?.joinToString()}")
++                    null
++                }
++                client.javaClass.getMethod("queryDisplayStatus", cbCls).invoke(client, proxy)
++                sb.append("cecQuery=sent ")
++            }
++        }.onFailure { sb.append("cecQueryErr=${it.message} ") }
 +        runCatching {
 +            val dirs = java.io.File("/sys/class").list()?.filter {
 +                it.contains("hdmi", true) || it.contains("cec", true) || it.contains("display", true) || it.contains("amhdmi", true)
