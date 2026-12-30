@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..b32ab8b 100644
+index ecfa375..b1f07f9 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1451,9 +1451,9 @@ index ecfa375..b32ab8b 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-                 }
-             }
-         }
++                }
++            }
++        }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -1489,10 +1489,10 @@ index ecfa375..b32ab8b 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-+                }
+                 }
 +                true
-+            }
-+        }
+             }
+         }
          panel.focusFirstRow()
      }
  
@@ -1626,7 +1626,7 @@ index ecfa375..b32ab8b 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1962,242 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1962,252 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1799,17 +1799,23 @@ index ecfa375..b32ab8b 100644
 +    }
 +
 +    private fun handleHdmiStateChange(prev: Boolean?, connected: Boolean) {
-+        if (connected) {
-+            handler.removeCallbacks(hdmiDisconnectRunnable)
-+            if (hdmiPaused) scheduleHdmiReconnect()
++        // Aggregate every signal (HDMI audio / vendor plug / display+screen):
++        // boxes flap individual signals when the TV turns off (e.g. display
++        // removed, then a fallback audio device added). A single "connected"
++        // event must not cancel a pending disconnect while another signal
++        // still says disconnected, and must not resume playback either.
++        val states = listOf(hdmiAudioConnected, hdmiVendorConnected, hdmiDisplayConnected)
++        if (states.any { it == false }) {
++            handler.removeCallbacks(hdmiReconnectRunnable)
++            if (!hdmiPaused && controller?.current != null) {
++                handler.removeCallbacks(hdmiDisconnectRunnable)
++                handler.postDelayed(hdmiDisconnectRunnable, HDMI_DISCONNECT_DEBOUNCE_MS)
++            }
 +            return
 +        }
-+        handler.removeCallbacks(hdmiReconnectRunnable)
-+        // React on a confirmed transition, or on any disconnect signal while a
-+        // channel is playing (some boxes never seed the initial HDMI state).
-+        if (prev == true || (prev == null && controller?.current != null)) {
++        if (states.any { it == true }) {
 +            handler.removeCallbacks(hdmiDisconnectRunnable)
-+            handler.postDelayed(hdmiDisconnectRunnable, HDMI_DISCONNECT_DEBOUNCE_MS)
++            if (hdmiPaused) scheduleHdmiReconnect()
 +        }
 +    }
 +
@@ -1850,6 +1856,10 @@ index ecfa375..b32ab8b 100644
 +
 +    private fun resumeAfterHdmiReconnect() {
 +        if (!hdmiPaused) return
++        // A flapping signal may have scheduled this while the TV is still off:
++        // only resume when no signal says disconnected and a display is on.
++        val states = listOf(hdmiAudioConnected, hdmiVendorConnected, hdmiDisplayConnected)
++        if (states.any { it == false } || !isAnyDisplayOn()) return
 +        val resumeId = hdmiPausedChannelId
 +        hdmiPaused = false
 +        hdmiPausedChannelId = null
@@ -1863,7 +1873,7 @@ index ecfa375..b32ab8b 100644
 +
 +    private companion object {
 +        const val HDMI_DISCONNECT_DEBOUNCE_MS = 6_000L
-+        const val HDMI_RECONNECT_SETTLE_MS = 1_500L
++        const val HDMI_RECONNECT_SETTLE_MS = 4_000L
 +        const val ACTION_HDMI_AUDIO_PLUG = "android.media.action.HDMI_AUDIO_PLUG"
 +        const val EXTRA_AUDIO_PLUG_STATE = "android.media.extra.AUDIO_PLUG_STATE"
 +        const val ACTION_HDMI_PLUGGED = "android.intent.action.HDMI_PLUGGED"
