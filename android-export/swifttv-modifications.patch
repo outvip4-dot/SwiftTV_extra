@@ -684,10 +684,10 @@ index 151d7a0..fd729b4 100644
          selection.channels.firstOrNull { it.id == id } ?: return false
 diff --git a/app/src/main/java/app/swifttv/player/CrashDiag.kt b/app/src/main/java/app/swifttv/player/CrashDiag.kt
 new file mode 100644
-index 0000000..97899b6
+index 0000000..db07bf0
 --- /dev/null
 +++ b/app/src/main/java/app/swifttv/player/CrashDiag.kt
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,131 @@
 +package app.swifttv.player
 +
 +import android.annotation.SuppressLint
@@ -706,7 +706,7 @@ index 0000000..97899b6
 +    private const val KEY_TRACE = "crash_trace"
 +    private const val KEY_STAGE = "crash_stage"
 +    private const val KEY_ACTIVE_STAGE = "active_stage"
-+    private const val KEY_SAFE_MODE = "safe_mode_v2"
++    private const val KEY_SAFE_MODE = "safe_mode_v3"
 +
 +    @Volatile private var installed = false
 +    @Volatile private var lastStage = ""
@@ -757,24 +757,22 @@ index 0000000..97899b6
 +        val crashStage = prefs.getString(KEY_STAGE, "").orEmpty().trim()
 +        val activeStage = prefs.getString(KEY_ACTIVE_STAGE, "").orEmpty().trim()
 +        lastStage = ""
-+        val stuckInPlayback = activeStage == "connecting" || activeStage == "player_init"
-+        if (trace.isEmpty() && !stuckInPlayback) {
-+            if (activeStage.isNotEmpty()) {
-+                prefs.edit().remove(KEY_ACTIVE_STAGE).commit()
++        // Clear stale stage markers without triggering false crash prompts or killing FFmpeg audio.
++        if (trace.isEmpty()) {
++            if (activeStage.isNotEmpty() || crashStage.isNotEmpty()) {
++                prefs.edit()
++                    .remove(KEY_STAGE)
++                    .remove(KEY_ACTIVE_STAGE)
++                    .commit()
 +            }
 +            return@runCatching null
 +        }
 +        val effectiveStage = crashStage.ifEmpty { activeStage }
-+        val shouldEnableSafeMode = trace.isNotEmpty() || stuckInPlayback
-+        val editor = prefs.edit()
++        prefs.edit()
 +            .remove(KEY_TRACE)
 +            .remove(KEY_STAGE)
 +            .remove(KEY_ACTIVE_STAGE)
-+        if (shouldEnableSafeMode) editor.putBoolean(KEY_SAFE_MODE, true)
-+        editor.commit()
-+        if (shouldEnableSafeMode) {
-+            TvStyle.setLightweight(appCtx, true)
-+        }
++            .commit()
 +        Report(trace = trace, stage = effectiveStage)
 +    }.getOrNull()
 +
@@ -787,7 +785,6 @@ index 0000000..97899b6
 +        prefs.edit()
 +            .putString(KEY_TRACE, trace)
 +            .putString(KEY_STAGE, stage)
-+            .putBoolean(KEY_SAFE_MODE, true)
 +            .commit()
 +    }
 +
@@ -823,7 +820,7 @@ index 0000000..97899b6
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..8a7efdb 100644
+index ecfa375..9f6d46a 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -17,6 +17,8 @@ import android.view.KeyEvent
@@ -909,7 +906,7 @@ index ecfa375..8a7efdb 100644
          onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
              override fun handleOnBackPressed() { handleBack() }
          })
-@@ -257,11 +276,33 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -257,11 +276,46 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
          backgrounded = false
          if (controller == null) {
@@ -923,28 +920,41 @@ index ecfa375..8a7efdb 100644
              landing.visibility = if (start == null) View.VISIBLE else View.GONE
 -            if (overlayMode == "pair" || overlayMode == "export") {
 +            if (crashReport != null) {
-+                val detail = if (crashReport.trace.isNotEmpty()) {
-+                    "上次播放发生异常并已自动切换兼容模式（SurfaceView + 关闭扩展音频）。\n\n" + crashReport.trace.take(1200)
-+                } else {
-+                    "上次在「正在连接线路」阶段发生底层闪退，已自动切换为安全兼容模式（SurfaceView + 关闭扩展音频）。"
-+                }
++                val detail = "上次播放发生异常。推荐先以正常模式播放（保留 FFmpeg 音轨解码）；若仍闪退再选安全模式重试。\n\n" + crashReport.trace.take(1200)
 +                showModal(
-+                    title = "检测到上次播放闪退",
++                    title = "检测到上次播放异常",
 +                    message = detail,
-+                    primaryLabel = if (start != null) "安全模式重试" else "打开频道列表",
++                    primaryLabel = if (start != null) "正常模式播放" else "打开频道列表",
 +                    secondaryLabel = "稍后",
-+                    extraLabel = if (start != null) "打开频道列表" else null,
-+                    onExtra = if (start != null) { { showChannels() } } else null
++                    extraLabel = if (start != null) "安全模式重试" else null,
++                    onExtra = if (start != null) {
++                        {
++                            CrashDiag.setSafeMode(this, true)
++                            TvStyle.setLightweight(this, true)
++                            controller?.close()
++                            controller = PlaybackController(this, store, network, video, this)
++                            controller?.tune(start, diagnoseStartup = !isolatedTestMode)
++                        }
++                    } else null
 +                ) {
-+                    if (start != null) controller?.tune(start, diagnoseStartup = !isolatedTestMode)
-+                    else showChannels()
++                    if (start != null) {
++                        val wasSafe = CrashDiag.isSafeMode(this)
++                        CrashDiag.setSafeMode(this, false)
++                        if (wasSafe) {
++                            controller?.close()
++                            controller = PlaybackController(this, store, network, video, this)
++                        }
++                        controller?.tune(start, diagnoseStartup = !isolatedTestMode)
++                    } else {
++                        showChannels()
++                    }
 +                    true
 +                }
 +            } else if (overlayMode == "pair" || overlayMode == "export") {
                  showPairing(export = overlayMode == "export", onboarding = start == null && overlayMode == "pair")
              } else if (start == null) {
                  showPairing(onboarding = true)
-@@ -283,6 +324,49 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -283,6 +337,49 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          blurEngine.syncState()
      }
  
@@ -994,7 +1004,15 @@ index ecfa375..8a7efdb 100644
      override fun onResume() {
          super.onResume()
          if (startupRejected || !StartupRuntime.acceptsEntry(this, intent)) { finish(); return }
-@@ -304,6 +388,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -297,6 +394,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+     override fun onPause() {
+         StartupRuntime.hidden()
+         cancelNumberInput()
++        CrashDiag.markStage(this, "")
+         super.onPause()
+     }
+ 
+@@ -304,6 +402,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          backgrounded = true
          if (startupSourceDialog != null && modalHost.getChildAt(0) === startupSourceDialog) dismissModal()
          startupSourceDialog = null
@@ -1003,7 +1021,7 @@ index ecfa375..8a7efdb 100644
          blurEngine.stop()
          controller?.stopProbe(false)
          closeSession()
-@@ -312,14 +398,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -312,14 +412,21 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onDestroy() {
@@ -1032,7 +1050,7 @@ index ecfa375..8a7efdb 100644
          super.onDestroy()
      }
  
-@@ -343,7 +436,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -343,7 +450,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          onExtra: (() -> Unit)? = null,
          onPrimary: (String) -> Boolean
      ) {
@@ -1041,7 +1059,7 @@ index ecfa375..8a7efdb 100644
          modalHost.removeAllViews()
          modalHost.visibility = View.VISIBLE
          val dialog = CinemaModalDialog(
-@@ -373,10 +466,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -373,10 +480,17 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          modalHost.visibility = View.GONE
          val restore = priorModalFocus
          priorModalFocus = null
@@ -1063,7 +1081,7 @@ index ecfa375..8a7efdb 100644
          }
          blurEngine.syncState()
      }
-@@ -405,6 +505,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -405,6 +519,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          overlay.isClickable = false
          overlay.removeAllViews(); overlay.visibility = View.VISIBLE; overlayMode = mode
          landing.visibility = View.GONE
@@ -1074,7 +1092,7 @@ index ecfa375..8a7efdb 100644
          hud.visibility = View.GONE
          blurEngine.syncState()
      }
-@@ -442,9 +546,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -442,9 +560,11 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              versionName = BuildConfig.VERSION_NAME,
              subscriptionCount = snap.subscriptions.size,
              totalChannels = availableChannels().size,
@@ -1086,7 +1104,7 @@ index ecfa375..8a7efdb 100644
              startupLabel = StartupRuntime.settingLabel(this),
              fontScaleMode = TvStyle.fontScaleMode(this),
              lightweight = TvStyle.lightweight(this),
-@@ -529,6 +635,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -529,6 +649,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  ChannelSwitchDirection.save(this@MainActivity, ChannelSwitchDirection.read(this@MainActivity).next())
                  return switchDirectionLabel()
              }
@@ -1094,7 +1112,7 @@ index ecfa375..8a7efdb 100644
              override fun onOpenStartupSettings() { showStartupSettings() }
              override fun onShowHardwareInfo() {
                  val videoNote = if (codecProfile.supports4kHevc50) "检测到 4K HEVC 硬件解码能力。实际播放由线路与设备决定。"
-@@ -543,6 +650,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -543,6 +664,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  refreshEpg(true)
              }
              override fun onOpenSubscriptions() { showSubscriptions() }
@@ -1102,7 +1120,7 @@ index ecfa375..8a7efdb 100644
              override fun onConfigureEpg() { configureEpgDialog() }
              override fun onProbeCurrentGroup() {
                  val selected = availableChannels().filter {
-@@ -625,6 +733,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -625,6 +747,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  controller?.tune(channel, explicitRetry = true)
              }
  
@@ -1113,7 +1131,7 @@ index ecfa375..8a7efdb 100644
              override fun onTunePrevious(previous: Channel) {
                  closeOverlay(animate = false)
                  syncChannelCursor(previous.id)
-@@ -685,9 +797,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -685,9 +811,10 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              when (previous.mode) {
                  "channels" -> showChannels(restore = true)
                  "options" -> showOptions(availableChannels().firstOrNull { it.id == previous.channelId } ?: controller?.current)
@@ -1125,7 +1143,7 @@ index ecfa375..8a7efdb 100644
                  else -> closeOverlay()
              }
          } finally { restoringMenu = false }
-@@ -816,8 +929,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -816,8 +943,64 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
          panel.focusFirstRow()
      }
  
@@ -1191,7 +1209,7 @@ index ecfa375..8a7efdb 100644
          val subs = store.snapshot().subscriptions
          if (subs.isEmpty()) {
              panel.addInfoBlock("当前没有已保存的订阅。")
-@@ -826,34 +995,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -826,34 +1009,101 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  val rawOrigin = if (sub.url.isEmpty()) "本机内置 / 本地文件" else (runCatching { streamUri(sub.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: sub.url)
                  val baseOrigin = if (rawOrigin == sub.name) "网络订阅源" else rawOrigin
                  val epgTag = if (sub.epgUrl.isNotEmpty()) " · 含节目单" else ""
@@ -1251,9 +1269,9 @@ index ecfa375..8a7efdb 100644
 +                    store.setBlockedGroups(subscriptionId, updated)
 +                    syncCatalogAfterFilterChange()
 +                    nextBlocked
-                 }
-             }
-         }
++                }
++            }
++        }
 +        panel.addSectionHeader("订阅操作")
 +        if (sub.blockedGroups.isNotEmpty()) {
 +            panel.addActionRow(
@@ -1289,10 +1307,10 @@ index ecfa375..8a7efdb 100644
 +                } else {
 +                    restoringMenu = true
 +                    try { showSubscriptions() } finally { restoringMenu = false }
-+                }
+                 }
 +                true
-+            }
-+        }
+             }
+         }
          panel.focusFirstRow()
      }
  
@@ -1311,7 +1329,7 @@ index ecfa375..8a7efdb 100644
      private fun deleteSubscriptionById(id: String) {
          store.removeSubscription(id)
          val channels = availableChannels()
-@@ -1011,7 +1247,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1011,7 +1261,6 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              gravity = Gravity.CENTER_VERTICAL
              isClickable = true
              setPadding(dp(42), dp(32), dp(42), dp(32))
@@ -1319,7 +1337,7 @@ index ecfa375..8a7efdb 100644
          }
          val cardW = minOf(dp(800), (resources.displayMetrics.widthPixels * 0.90f).toInt())
          overlay.addView(content, FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-@@ -1098,11 +1333,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1098,11 +1347,16 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                  {
                      val snap = store.snapshot()
                      val subsJson = JSONArray(snap.subscriptions.map { s ->
@@ -1336,7 +1354,7 @@ index ecfa375..8a7efdb 100644
                      })
                      JSONObject()
                          .put("subscriptions", subsJson)
-@@ -1119,6 +1359,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1119,6 +1373,14 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                              postUi { deleteSubscriptionById(id) }
                              JSONObject().put("ok", true)
                          }
@@ -1351,7 +1369,7 @@ index ecfa375..8a7efdb 100644
                          "setEpgUrl" -> {
                              val epgUrl = data.optString("epgUrl").trim()
                              store.setCustomEpgUrl(epgUrl)
-@@ -1303,7 +1551,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1303,7 +1565,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
                      val channels = availableChannels()
                      ribbon?.updateCatalog(channels, store.snapshot().favorites)
                      refreshEpg(false)
@@ -1360,7 +1378,7 @@ index ecfa375..8a7efdb 100644
                          CatalogSelection.chooseStart(channels, store.snapshot().lastChannel, store.snapshot().stats)?.let {
                              landing.visibility = View.GONE
                              controller?.tune(it, explicitRetry = true)
-@@ -1327,7 +1575,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1327,7 +1589,8 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
              probeLabel = panel.addInfoBlock("准备开始检测…", ink)
              panel.addActionRow("停止检测并恢复播放", "", "停止") { _, _ ->
                  controller?.stopProbe(); closeOverlay()
@@ -1370,7 +1388,7 @@ index ecfa375..8a7efdb 100644
              controller?.startProbe(channels)
              true
          }
-@@ -1392,6 +1641,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1392,6 +1655,7 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      }
  
      override fun onFirstFrame(channel: Channel, ms: Long) {
