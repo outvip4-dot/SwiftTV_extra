@@ -848,7 +848,7 @@ index 0000000..db07bf0
 +    }
 +}
 diff --git a/app/src/main/java/app/swifttv/player/MainActivity.kt b/app/src/main/java/app/swifttv/player/MainActivity.kt
-index ecfa375..b1f07f9 100644
+index ecfa375..7fa4056 100644
 --- a/app/src/main/java/app/swifttv/player/MainActivity.kt
 +++ b/app/src/main/java/app/swifttv/player/MainActivity.kt
 @@ -1,8 +1,15 @@
@@ -1626,7 +1626,7 @@ index ecfa375..b1f07f9 100644
                  return true
              }
              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { showChannels(); return true }
-@@ -1608,4 +1962,252 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
+@@ -1608,4 +1962,251 @@ class MainActivity : ComponentActivity(), PlaybackController.Callback {
      private fun toast(message: String) {
          if (::toastBanner.isInitialized) toastBanner.show(message)
      }
@@ -1814,7 +1814,10 @@ index ecfa375..b1f07f9 100644
 +            return
 +        }
 +        if (states.any { it == true }) {
-+            handler.removeCallbacks(hdmiDisconnectRunnable)
++            // Do not cancel a pending disconnect here: when the TV turns off
++            // the signals flap back to "connected" within seconds (fallback
++            // display/audio), which used to cancel the stop before it ran.
++            // A brief false pause auto-resumes via the reconnect path below.
 +            if (hdmiPaused) scheduleHdmiReconnect()
 +        }
 +    }
@@ -1830,10 +1833,6 @@ index ecfa375..b1f07f9 100644
 +    private fun pauseForHdmiDisconnect() {
 +        if (!TvStyle.stopOnHdmiDisconnect(this) || backgrounded || isFinishing || (Build.VERSION.SDK_INT >= 17 && isDestroyed)) return
 +        handler.removeCallbacks(hdmiReconnectRunnable)
-+        // False-alarm guard: every signal still says connected/on, so keep playing.
-+        if (hdmiAudioConnected == true && hdmiVendorConnected != false &&
-+            hdmiDisplayConnected != false && isAnyDisplayOn()
-+        ) return
 +        val cur = controller?.current ?: return
 +        CrashDiag.markStage(this, "")
 +        hdmiPausedChannelId = cur.id
@@ -1872,7 +1871,7 @@ index ecfa375..b1f07f9 100644
 +    }
 +
 +    private companion object {
-+        const val HDMI_DISCONNECT_DEBOUNCE_MS = 6_000L
++        const val HDMI_DISCONNECT_DEBOUNCE_MS = 3_000L
 +        const val HDMI_RECONNECT_SETTLE_MS = 4_000L
 +        const val ACTION_HDMI_AUDIO_PLUG = "android.media.action.HDMI_AUDIO_PLUG"
 +        const val EXTRA_AUDIO_PLUG_STATE = "android.media.extra.AUDIO_PLUG_STATE"
